@@ -6,6 +6,7 @@ import {
   timestamp,
   index,
   tinyint,
+  unique,
 } from 'drizzle-orm/mysql-core';
 import { Role } from '../common/enums';
 
@@ -37,4 +38,26 @@ export const media = mysqlTable(
       .notNull(),
   },
   (table) => [index('idx_media_category').on(table.category)],
+);
+
+// A fixed place for an image on a website page, e.g. nightlife / hero / 1.
+// Every slot owns its media row: replacing or removing the image deletes it.
+export const pageImage = mysqlTable(
+  'page_image',
+  {
+    id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+    page: varchar('PAGE', { length: 50 }).notNull(),
+    section: varchar('SECTION', { length: 50 }).notNull(),
+    position: int('POSITION').notNull(),
+    mediaId: bigint('MEDIA_ID', { mode: 'number' })
+      .notNull()
+      .references(() => media.id, {
+        onDelete: 'restrict',
+        onUpdate: 'restrict',
+      }),
+  },
+  (table) => [
+    unique('idx_page_image_slot').on(table.page, table.section, table.position),
+    unique('idx_page_image_media').on(table.mediaId),
+  ],
 );

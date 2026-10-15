@@ -35,10 +35,7 @@ import { PaginatedResponseDto } from '../common/common.dto';
 import { Public } from '../auth/decorators/public.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Role } from '../common/enums';
-
-const MAX_FILES = 20;
-const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
-const ALLOWED_TYPES = /^image\/(jpeg|png|webp|avif|gif)$/;
+import { ALLOWED_TYPES, MAX_FILES, MAX_FILE_SIZE } from './media.constants';
 
 @ApiTags('Media')
 @ApiBearerAuth()

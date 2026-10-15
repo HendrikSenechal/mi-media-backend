@@ -1,10 +1,14 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { desc, eq, sql } from 'drizzle-orm';
 import {
   type DatabaseProvider,
   InjectDrizzle,
 } from '../drizzle/drizzle.provider';
-import { media } from '../drizzle/schema';
+import { media, pageImage } from '../drizzle/schema';
 import { StorageService } from '../storage/storage.service';
 import { PaginatedResponseDto } from '../common/common.dto';
 import {
@@ -16,7 +20,7 @@ import {
 
 const STORAGE_PREFIX = 'media';
 
-type MediaRow = typeof media.$inferSelect;
+export type MediaRow = typeof media.$inferSelect;
 
 @Injectable()
 export class MediaService {
@@ -112,6 +116,17 @@ export class MediaService {
   async remove(id: number): Promise<void> {
     const row = await this.findRow(id);
 
+    const [slot] = await this.db
+      .select({ id: pageImage.id })
+      .from(pageImage)
+      .where(eq(pageImage.mediaId, id));
+
+    if (slot) {
+      throw new ConflictException(
+        'This image is used on a page; replace or remove it there',
+      );
+    }
+
     // Database first: if the bucket delete fails we keep an orphaned file,
     // never a database row pointing to a missing image.
     await this.db.delete(media).where(eq(media.id, id));
@@ -128,7 +143,7 @@ export class MediaService {
     return row;
   }
 
-  private async toResponse(row: MediaRow): Promise<MediaResponseDto> {
+  async toResponse(row: MediaRow): Promise<MediaResponseDto> {
     return {
       id: row.id,
       url: await this.storage.getUrl(row.storageKey),

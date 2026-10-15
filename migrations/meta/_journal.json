@@ -15,6 +15,13 @@
       "when": 1792077482082,
       "tag": "0001_tiresome_lizard",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1792100574808,
+      "tag": "0002_fluffy_nocturne",
+      "breakpoints": true
     }
   ]
 }

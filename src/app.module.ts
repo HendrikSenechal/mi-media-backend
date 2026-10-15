@@ -10,6 +10,8 @@ import { StorageModule } from './storage/storage.module';
 import { MediaModule } from './media/media.module';
 import { AuthModule } from './auth/auth.module';
 import { SessionModule } from './session/session.module';
+import { UserModule } from './user/user.module';
+import { PageModule } from './page/page.module';
 import { APP_GUARD } from '@nestjs/core';
 import { AuthGuard } from './auth/guards/auth.guard';
 import { RolesGuard } from './auth/guards/roles.guard';
@@ -27,6 +29,8 @@ import { RolesGuard } from './auth/guards/roles.guard';
     MediaModule,
     AuthModule,
     SessionModule,
+    UserModule,
+    PageModule,
   ],
   controllers: [AppController, HealthController],
   providers: [

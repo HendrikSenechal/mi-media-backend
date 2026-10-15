@@ -14,6 +14,8 @@ import { MediaModule } from './media/media.module';
     ConfigModule.forRoot({
       load: [configuration],
       isGlobal: true,
+      // The env file is picked by the start script (--env-file .env or .env.dev)
+      ignoreEnvFile: true,
     }),
     DrizzleModule,
     StorageModule,

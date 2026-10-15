@@ -9,9 +9,9 @@
     "build": "nest build",
     "deploy": "nest deploy",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
-    "start": "nest start",
-    "start:dev": "docker compose up -d && nest start --watch --env-file .env",
-    "start:debug": "nest start --debug --watch",
+    "start": "nest start --env-file .env",
+    "start:dev": "docker compose up -d && nest start --watch --env-file .env.dev",
+    "start:debug": "docker compose up -d && nest start --debug --watch --env-file .env.dev",
     "start:prod": "node dist/main",
     "lint": "oxlint --type-aware src/ test/",
     "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js",
@@ -20,7 +20,8 @@
     "test:debug": "node --inspect-brk --experimental-vm-modules -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config ./test/jest-e2e.json",
     "db:generate": "env-cmd drizzle-kit generate",
-    "db:migrate": "env-cmd drizzle-kit migrate"
+    "db:migrate": "env-cmd drizzle-kit migrate",
+    "db:migrate:dev": "env-cmd -f .env.dev drizzle-kit migrate"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1152.0",

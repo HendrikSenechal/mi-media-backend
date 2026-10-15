@@ -17,7 +17,13 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
-import { ApiBody, ApiConsumes, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { MediaService } from './media.service';
 import {
   MediaQuery,
@@ -26,12 +32,16 @@ import {
   UploadMediaRequestDto,
 } from './media.dto';
 import { PaginatedResponseDto } from '../common/common.dto';
+import { Public } from '../auth/decorators/public.decorator';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { Role } from '../common/enums';
 
 const MAX_FILES = 20;
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 const ALLOWED_TYPES = /^image\/(jpeg|png|webp|avif|gif)$/;
 
 @ApiTags('Media')
+@ApiBearerAuth()
 @Controller('media')
 export class MediaController {
   constructor(private readonly mediaService: MediaService) {}
@@ -40,6 +50,7 @@ export class MediaController {
     status: 200,
     description: 'Get all media, optionally filtered by category',
   })
+  @Public()
   @Get()
   async getAll(
     @Query() query: MediaQuery,
@@ -53,6 +64,7 @@ export class MediaController {
     type: MediaResponseDto,
   })
   @ApiResponse({ status: 404, description: 'Media not found' })
+  @Public()
   @Get(':id')
   async getById(
     @Param('id', ParseIntPipe) id: number,
@@ -78,6 +90,7 @@ export class MediaController {
     type: [MediaResponseDto],
   })
   @Post()
+  @Roles(Role.ADMINISTRATOR, Role.EDITOR)
   @UseInterceptors(
     FilesInterceptor('files', MAX_FILES, {
       limits: { fileSize: MAX_FILE_SIZE },
@@ -105,6 +118,7 @@ export class MediaController {
   })
   @ApiResponse({ status: 404, description: 'Media not found' })
   @Patch(':id')
+  @Roles(Role.ADMINISTRATOR, Role.EDITOR)
   async update(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateMediaRequestDto,
@@ -115,6 +129,7 @@ export class MediaController {
   @ApiResponse({ status: 204, description: 'Media deleted' })
   @ApiResponse({ status: 404, description: 'Media not found' })
   @Delete(':id')
+  @Roles(Role.ADMINISTRATOR, Role.EDITOR)
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(@Param('id', ParseIntPipe) id: number): Promise<void> {
     return this.mediaService.remove(id);

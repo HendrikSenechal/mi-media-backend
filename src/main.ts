@@ -57,6 +57,7 @@ async function bootstrap() {
     .setTitle('Mi Media API')
     .setDescription('Mi Media backend API')
     .setVersion('1.0')
+    .addBearerAuth()
     .build();
 
   const document = SwaggerModule.createDocument(app, swaggerConfig);

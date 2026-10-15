@@ -20,6 +20,19 @@ export default () => ({
     publicUrl: process.env.R2_PUBLIC_URL || undefined,
     signedUrlTtl: parseInt(process.env.R2_SIGNED_URL_TTL || '3600'),
   },
+  auth: {
+    maxDelay: parseInt(process.env.AUTH_MAX_DELAY || '5000'),
+    hashLength: parseInt(process.env.AUTH_HASH_LENGTH || '32'),
+    timeCost: parseInt(process.env.AUTH_HASH_TIME_COST || '6'),
+    memoryCost: parseInt(process.env.AUTH_HASH_MEMORY_COST || '65536'),
+    jwt: {
+      expirationInterval:
+        Number(process.env.AUTH_JWT_EXPIRATION_INTERVAL) || 3600,
+      secret: process.env.AUTH_JWT_SECRET || '',
+      audience: process.env.AUTH_JWT_AUDIENCE || 'mimedia.be',
+      issuer: process.env.AUTH_JWT_ISSUER || 'mimedia.be',
+    },
+  },
 });
 
 export interface ServerConfig {
@@ -28,6 +41,7 @@ export interface ServerConfig {
   cors: CorsConfig;
   database: DatabaseConfig;
   storage: StorageConfig;
+  auth: AuthConfig;
 }
 
 export interface CorsConfig {
@@ -46,4 +60,19 @@ export interface StorageConfig {
   bucket: string;
   publicUrl?: string;
   signedUrlTtl: number;
+}
+
+export interface JwtConfig {
+  expirationInterval: number;
+  secret: string;
+  audience: string;
+  issuer: string;
+}
+
+export interface AuthConfig {
+  maxDelay: number;
+  hashLength: number;
+  timeCost: number;
+  memoryCost: number;
+  jwt: JwtConfig;
 }

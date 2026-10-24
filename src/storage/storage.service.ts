@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -63,6 +64,13 @@ export class StorageService {
     }
 
     return Buffer.from(await Body.transformToByteArray());
+  }
+
+  /** Whether the bucket answers (the status page): lists one object. */
+  async check(): Promise<void> {
+    await this.client.send(
+      new ListObjectsV2Command({ Bucket: this.config.bucket, MaxKeys: 1 }),
+    );
   }
 
   async delete(key: string): Promise<void> {

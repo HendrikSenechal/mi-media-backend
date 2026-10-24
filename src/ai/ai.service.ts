@@ -33,6 +33,11 @@ import {
   GenerateAltTextRequestDto,
   TranslateAltTextRequestDto,
 } from './ai.dto';
+import {
+  type LastUseDto,
+  type ServiceState,
+  type ServiceStatusDto,
+} from '../status/status.dto';
 
 // The database column holds 255 characters
 const MAX_LENGTH = 255;
@@ -65,8 +70,11 @@ interface Model {
 @Injectable()
 export class AiService {
   private readonly logger = new Logger(AiService.name);
+  private readonly config: AiConfig;
   private readonly writers: Model[];
   private readonly translator: Model | null;
+  // How each model did on its last real request, for the status page
+  private readonly lastUse = new Map<string, LastUseDto>();
 
   constructor(
     configService: ConfigService<ServerConfig>,
@@ -74,6 +82,7 @@ export class AiService {
     private readonly storage: StorageService,
   ) {
     const config = configService.get<AiConfig>('ai')!;
+    this.config = config;
     const google = config.geminiApiKey
       ? createGoogleGenerativeAI({ apiKey: config.geminiApiKey })
       : null;
@@ -170,6 +179,68 @@ export class AiService {
     );
   }
 
+  /**
+   * A tiny test request to every model (the status page), plus how each did
+   * on its last real request.
+   */
+  status(): Promise<ServiceStatusDto[]> {
+    const models = [
+      ...this.config.visionModels.map((name) => ({
+        name,
+        provider: 'Gemini',
+        job: 'write' as const,
+        model: this.writers.find((writer) => writer.name === name),
+        key: 'GEMINI_API_KEY',
+      })),
+      {
+        name: this.config.textModel,
+        provider: 'Groq',
+        job: 'translate' as const,
+        model: this.translator ?? undefined,
+        key: 'GROQ_API_KEY',
+      },
+    ];
+
+    return Promise.all(
+      models.map(
+        async ({
+          name,
+          provider,
+          job,
+          model,
+          key,
+        }): Promise<ServiceStatusDto> => {
+          const base = {
+            key: `ai:${name}`,
+            kind: 'ai' as const,
+            name: provider,
+            model: name,
+            job,
+            status: 'off' as const,
+            lastUse: this.lastUse.get(name) ?? null,
+          };
+          if (!model) return { ...base, message: `${key} is not set` };
+
+          const start = Date.now();
+          try {
+            // Only whether it answers matters, not what
+            await generateText({
+              model: model.model,
+              prompt: 'Reply with: OK',
+              maxOutputTokens: 64,
+              providerOptions: model.providerOptions,
+              maxRetries: 0,
+              abortSignal: AbortSignal.timeout(TIMEOUT_MS),
+            });
+            return { ...base, status: 'ok' as const, ms: Date.now() - start };
+          } catch (error) {
+            return { ...base, ...classify(error), ms: Date.now() - start };
+          }
+        },
+      ),
+    );
+  }
+
   private assertSetUp(): void {
     if (!this.writers.length && !this.translator) {
       throw new ServiceUnavailableException(
@@ -203,9 +274,17 @@ export class AiService {
       try {
         const text = await this.complete(model, system, messages);
         this.logger.log(`Answered by ${model.name}`);
+        this.lastUse.set(model.name, {
+          status: 'ok',
+          at: new Date().toISOString(),
+        });
         return text;
       } catch (error) {
         limited ||= isRateLimit(error);
+        this.lastUse.set(model.name, {
+          ...classify(error),
+          at: new Date().toISOString(),
+        });
         this.logger.warn(`${model.name} failed: ${describe(error)}`);
       }
     }
@@ -269,6 +348,33 @@ function cleanUp(text: string): string {
     .replace(/^["'“”‘’«»]+|["'“”‘’«»]+$/g, '')
     .trim()
     .slice(0, MAX_LENGTH);
+}
+
+// What went wrong, in the status page's terms
+function classify(error: unknown): { status: ServiceState; message: string } {
+  const message = describe(error);
+  if (APICallError.isInstance(error)) {
+    const code = error.statusCode;
+    if (code === 429 || code === 402) return { status: 'limit', message };
+    if (code === 502 || code === 503 || code === 529) {
+      return { status: 'overloaded', message };
+    }
+    if (
+      code === 401 ||
+      code === 403 ||
+      (code === 400 && /api.?key/i.test(message))
+    ) {
+      return { status: 'key', message };
+    }
+    if (code === 404) return { status: 'model', message };
+  }
+  if (/abort|timeout|timed out/i.test(message)) {
+    return {
+      status: 'slow',
+      message: `No answer within ${TIMEOUT_MS / 1000} s`,
+    };
+  }
+  return { status: 'error', message };
 }
 
 const isRateLimit = (error: unknown) =>

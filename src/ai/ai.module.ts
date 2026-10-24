@@ -8,5 +8,6 @@ import { StorageModule } from '../storage/storage.module';
   imports: [DrizzleModule, StorageModule],
   controllers: [AiController],
   providers: [AiService],
+  exports: [AiService],
 })
 export class AiModule {}

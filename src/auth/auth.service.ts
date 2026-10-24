@@ -37,12 +37,21 @@ export class AuthService {
     return await argon2.verify(hash, password);
   }
 
-  private signJwt(user: User): string {
-    return this.jwtService.sign({
-      sub: user.id,
-      email: user.email,
-      roles: [user.role],
-    });
+  // A remembered device gets a long-lived token; the account is still
+  // checked on every request, so deactivating it signs it out right away
+  private signJwt(user: User, remember = false): string {
+    return this.jwtService.sign(
+      {
+        sub: user.id,
+        email: user.email,
+        roles: [user.role],
+      },
+      remember
+        ? {
+            expiresIn: `${this.configService.get<AuthConfig>('auth')!.jwt.rememberInterval}s`,
+          }
+        : undefined,
+    );
   }
 
   async verifyJwt(token: string): Promise<JwtPayload> {
@@ -72,7 +81,7 @@ export class AuthService {
     return { id: account.id, email: account.email, role: account.role };
   }
 
-  async login({ email, password }: LoginRequestDto): Promise<string> {
+  async login({ email, password, remember }: LoginRequestDto): Promise<string> {
     const [currentUser] = await this.db
       .select()
       .from(user)
@@ -95,6 +104,6 @@ export class AuthService {
       );
     }
 
-    return this.signJwt(currentUser);
+    return this.signJwt(currentUser, remember);
   }
 }

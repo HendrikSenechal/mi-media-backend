@@ -44,6 +44,9 @@ export default () => ({
     jwt: {
       expirationInterval:
         Number(process.env.AUTH_JWT_EXPIRATION_INTERVAL) || 3600,
+      // "Stay signed in on this device": 30 days
+      rememberInterval:
+        Number(process.env.AUTH_JWT_REMEMBER_INTERVAL) || 30 * 24 * 3600,
       secret: process.env.AUTH_JWT_SECRET || '',
       audience: process.env.AUTH_JWT_AUDIENCE || 'mimedia.be',
       issuer: process.env.AUTH_JWT_ISSUER || 'mimedia.be',
@@ -104,6 +107,7 @@ export interface StorageConfig {
 
 export interface JwtConfig {
   expirationInterval: number;
+  rememberInterval: number;
   secret: string;
   audience: string;
   issuer: string;

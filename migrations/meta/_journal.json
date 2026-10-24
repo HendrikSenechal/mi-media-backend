@@ -71,6 +71,13 @@
       "when": 1792374299060,
       "tag": "0009_giant_doomsday",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "5",
+      "when": 1792863106094,
+      "tag": "0010_graceful_warbound",
+      "breakpoints": true
     }
   ]
 }

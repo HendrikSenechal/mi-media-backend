@@ -1,0 +1,9 @@
+CREATE TABLE `ai_style` (
+	`ID` bigint AUTO_INCREMENT NOT NULL,
+	`LANGUAGE` varchar(2) NOT NULL,
+	`NOTES` text NOT NULL,
+	`EXAMPLES` json NOT NULL,
+	`UPDATED_AT` timestamp NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	CONSTRAINT `ai_style_ID` PRIMARY KEY(`ID`),
+	CONSTRAINT `idx_ai_style_language` UNIQUE(`LANGUAGE`)
+);

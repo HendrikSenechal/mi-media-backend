@@ -129,6 +129,24 @@ export const pageList = mysqlTable(
   (table) => [unique('idx_page_list_key').on(table.page, table.listKey)],
 );
 
+// The alt text helper's writing style per language (nl, en): style notes and
+// example alt texts it imitates. No row: the built-in default
+// (src/ai/alt-text.style.ts).
+export const aiStyle = mysqlTable(
+  'ai_style',
+  {
+    id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+    language: varchar('LANGUAGE', { length: 2 }).notNull(),
+    notes: text('NOTES').notNull(),
+    examples: json('EXAMPLES').$type<string[]>().notNull(),
+    updatedAt: timestamp('UPDATED_AT', { mode: 'string' })
+      .defaultNow()
+      .onUpdateNow()
+      .notNull(),
+  },
+  (table) => [unique('idx_ai_style_language').on(table.language)],
+);
+
 export const checklistItem = mysqlTable('checklist_item', {
   id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
   name: varchar('NAME', { length: 255 }).notNull(),

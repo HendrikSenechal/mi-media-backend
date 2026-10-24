@@ -23,15 +23,19 @@ import {
   type DatabaseProvider,
   InjectDrizzle,
 } from '../drizzle/drizzle.provider';
-import { media, pageImage } from '../drizzle/schema';
+import { aiStyle, media, pageImage } from '../drizzle/schema';
 import { StorageService } from '../storage/storage.service';
 import { type AiConfig, type ServerConfig } from '../config/configuration';
 import { PAGE_DEFINITIONS } from '../page/page.definitions';
-import { keywordsFor } from './alt-text.keywords';
+import { type AltLanguage, keywordsFor } from './alt-text.keywords';
+import { type AltStyle, DEFAULT_STYLES } from './alt-text.style';
 import { generatePrompt, translatePrompt } from './alt-text.prompts';
 import {
+  AltStylesResponseDto,
   GenerateAltTextRequestDto,
+  LANGUAGES,
   TranslateAltTextRequestDto,
+  UpdateAltStyleRequestDto,
 } from './ai.dto';
 import {
   type LastUseDto,
@@ -136,7 +140,10 @@ export class AiService {
     ]
       .filter(Boolean)
       .join('\n');
-    const system = generatePrompt(dto.language);
+    const system = generatePrompt(
+      dto.language,
+      await this.getStyle(dto.language),
+    );
 
     const attempts: [Model, ModelMessage[]][] = [];
     if (this.writers.length) {
@@ -164,7 +171,7 @@ export class AiService {
     return this.firstAnswer(system, attempts);
   }
 
-  translate(dto: TranslateAltTextRequestDto): Promise<string> {
+  async translate(dto: TranslateAltTextRequestDto): Promise<string> {
     this.assertSetUp();
     if (!dto.text.trim()) throw new BadRequestException('Nothing to translate');
 
@@ -174,7 +181,7 @@ export class AiService {
     const models = this.translator ? [this.translator] : this.writers;
 
     return this.firstAnswer(
-      translatePrompt(dto.language),
+      translatePrompt(dto.language, await this.getStyle(dto.language)),
       models.map((model) => [model, messages]),
     );
   }
@@ -239,6 +246,57 @@ export class AiService {
         },
       ),
     );
+  }
+
+  /** Both languages' writing style, for the webapp (administrators). */
+  async getStyles(): Promise<AltStylesResponseDto> {
+    const rows = await this.db.select().from(aiStyle);
+    const style = (language: AltLanguage) => {
+      const row = rows.find((r) => r.language === language);
+      return row
+        ? { notes: row.notes, examples: row.examples, isDefault: false }
+        : { ...DEFAULT_STYLES[language], isDefault: true };
+    };
+    return { nl: style('nl'), en: style('en') };
+  }
+
+  /** Saves a language's writing style (empty examples are dropped). */
+  async saveStyle(
+    language: string,
+    dto: UpdateAltStyleRequestDto,
+  ): Promise<AltStylesResponseDto> {
+    const values = {
+      language: assertLanguage(language),
+      notes: dto.notes.trim(),
+      examples: dto.examples.map((e) => e.trim()).filter(Boolean),
+    };
+    await this.db
+      .insert(aiStyle)
+      .values(values)
+      .onDuplicateKeyUpdate({
+        set: { notes: values.notes, examples: values.examples },
+      });
+    return this.getStyles();
+  }
+
+  /** Back to the built-in style for a language. */
+  async resetStyle(language: string): Promise<AltStylesResponseDto> {
+    await this.db
+      .delete(aiStyle)
+      .where(eq(aiStyle.language, assertLanguage(language)));
+    return this.getStyles();
+  }
+
+  // The saved style, or the built-in one
+  private async getStyle(language: AltLanguage): Promise<AltStyle> {
+    const [row] = await this.db
+      .select()
+      .from(aiStyle)
+      .where(eq(aiStyle.language, language))
+      .limit(1);
+    return row
+      ? { notes: row.notes, examples: row.examples }
+      : DEFAULT_STYLES[language];
   }
 
   private assertSetUp(): void {
@@ -323,6 +381,13 @@ export class AiService {
   }
 }
 
+function assertLanguage(language: string): AltLanguage {
+  if (!LANGUAGES.includes(language as AltLanguage)) {
+    throw new BadRequestException('Language must be nl or en');
+  }
+  return language as AltLanguage;
+}
+
 const withoutPhoto = (prompt: string) =>
   `${prompt}\nYou can't see the photo this time. Write only what the notes and the page tell you; don't invent what people do, wear, feel or look like.`;
 
@@ -334,7 +399,8 @@ function reasoningOptions(model: string): Record<string, string> {
   return {};
 }
 
-// One line, without thinking, quotes or a "Alt text:" label
+// One line, without thinking, quotes or a "Alt text:" label, and with plain
+// hyphens and spaces (models sometimes use non-breaking ones)
 function cleanUp(text: string): string {
   const line =
     text
@@ -346,6 +412,8 @@ function cleanUp(text: string): string {
   return line
     .replace(/^(alt[- ]?te(xt|kst)|alt)\s*:\s*/i, '')
     .replace(/^["'“”‘’«»]+|["'“”‘’«»]+$/g, '')
+    .replace(/[‐‑]/g, '-')
+    .replace(/[  ]/g, ' ')
     .trim()
     .slice(0, MAX_LENGTH);
 }

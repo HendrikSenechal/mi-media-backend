@@ -1,8 +1,20 @@
-import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Put,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { AiService } from './ai.service';
 import {
+  AltStylesResponseDto,
   AltTextResponseDto,
+  UpdateAltStyleRequestDto,
   GenerateAltTextRequestDto,
   TranslateAltTextRequestDto,
 } from './ai.dto';
@@ -53,5 +65,44 @@ export class AiController {
     @Body() dto: TranslateAltTextRequestDto,
   ): Promise<AltTextResponseDto> {
     return { text: await this.aiService.translate(dto) };
+  }
+
+  // ---- Writing style: administrators only ----
+
+  @ApiResponse({
+    status: 200,
+    description:
+      "The helper's writing style per language: notes and example alt texts (the built-in one until saved)",
+    type: AltStylesResponseDto,
+  })
+  @Get('style')
+  @Roles(Role.ADMINISTRATOR)
+  getStyles(): Promise<AltStylesResponseDto> {
+    return this.aiService.getStyles();
+  }
+
+  @ApiResponse({ status: 200, type: AltStylesResponseDto })
+  @ApiParam({ name: 'language', enum: ['nl', 'en'] })
+  @Put('style/:language')
+  @Roles(Role.ADMINISTRATOR)
+  saveStyle(
+    @Param('language') language: string,
+    @Body() dto: UpdateAltStyleRequestDto,
+  ): Promise<AltStylesResponseDto> {
+    return this.aiService.saveStyle(language, dto);
+  }
+
+  @ApiResponse({
+    status: 200,
+    description: 'Back to the built-in style',
+    type: AltStylesResponseDto,
+  })
+  @ApiParam({ name: 'language', enum: ['nl', 'en'] })
+  @Delete('style/:language')
+  @Roles(Role.ADMINISTRATOR)
+  resetStyle(
+    @Param('language') language: string,
+  ): Promise<AltStylesResponseDto> {
+    return this.aiService.resetStyle(language);
   }
 }

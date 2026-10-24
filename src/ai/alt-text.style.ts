@@ -26,8 +26,8 @@ export const DEFAULT_STYLES: Record<AltLanguage, AltStyle> = {
     ].join('\n'),
     examples: [
       'Lotte en Pieter wisselen hun ringen uit tijdens de ceremonie in Kasteel van Laarne, door Mirco Buyls, trouwfotograaf in Gent.',
-      'Sprekers en deelnemers in gesprek tijdens het netwerkmoment van een bedrijfsevent in Gent.',
-      'Publiek met de handen in de lucht voor het hoofdpodium tijdens een nachtfeest in Gent.',
+      'Sprekers en deelnemers in gesprek tijdens het netwerkmoment van een bedrijfsevent, door Mirco Buyls, bedrijfsfotograaf in Gent.',
+      'Publiek met de handen in de lucht voor het hoofdpodium tijdens een nachtfeest.',
     ],
   },
   en: {
@@ -40,8 +40,8 @@ export const DEFAULT_STYLES: Record<AltLanguage, AltStyle> = {
     ].join('\n'),
     examples: [
       'Lotte and Pieter exchange rings during the ceremony at Kasteel van Laarne, by Mirco Buyls, wedding photographer in Ghent.',
-      'Speakers and guests talking during the networking break of a corporate event in Ghent.',
-      'A crowd with hands in the air in front of the main stage at a night event in Ghent.',
+      'Speakers and guests talking during the networking break of a corporate event, by Mirco Buyls, corporate photographer in Ghent.',
+      'A crowd with hands in the air in front of the main stage at a night event.',
     ],
   },
 };

@@ -389,7 +389,7 @@ function assertLanguage(language: string): AltLanguage {
 }
 
 const withoutPhoto = (prompt: string) =>
-  `${prompt}\nYou can't see the photo this time. Write only what the notes and the page tell you; don't invent what people do, wear, feel or look like.`;
+  `${prompt}\nYou can't see the photo this time. Write only what the notes and the page tell you. Don't describe anything visual you can't know: no actions, clothing, lighting, mood or numbers of people. Without notes, keep it to the kind of photo the page section shows (e.g. "Sfeerbeeld van een festival").`;
 
 // Reasoning models on Groq: keep the thinking short (gpt-oss) or off (Qwen),
 // it's a one-line answer

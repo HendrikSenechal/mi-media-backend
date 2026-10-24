@@ -87,7 +87,7 @@ export class MediaController {
     type: [MediaResponseDto],
   })
   @Post()
-  @Roles(Role.ADMINISTRATOR, Role.EDITOR)
+  @Roles(Role.ADMINISTRATOR, Role.MANAGER, Role.EDITOR)
   @UseInterceptors(
     FilesInterceptor('files', MAX_FILES, {
       limits: { fileSize: MAX_FILE_SIZE },
@@ -115,7 +115,7 @@ export class MediaController {
   })
   @ApiResponse({ status: 404, description: 'Media not found' })
   @Patch(':id')
-  @Roles(Role.ADMINISTRATOR, Role.EDITOR)
+  @Roles(Role.ADMINISTRATOR, Role.MANAGER, Role.EDITOR)
   async update(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateMediaRequestDto,
@@ -126,7 +126,7 @@ export class MediaController {
   @ApiResponse({ status: 204, description: 'Media deleted' })
   @ApiResponse({ status: 404, description: 'Media not found' })
   @Delete(':id')
-  @Roles(Role.ADMINISTRATOR, Role.EDITOR)
+  @Roles(Role.ADMINISTRATOR, Role.MANAGER, Role.EDITOR)
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(@Param('id', ParseIntPipe) id: number): Promise<void> {
     return this.mediaService.remove(id);

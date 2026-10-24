@@ -1,0 +1,1 @@
+ALTER TABLE `user` ADD `COLOR_MODE` varchar(10) DEFAULT 'light' NOT NULL;

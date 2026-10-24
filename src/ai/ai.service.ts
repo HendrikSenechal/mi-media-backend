@@ -1,0 +1,282 @@
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { createGoogleGenerativeAI } from '@ai-sdk/google';
+import { createGroq } from '@ai-sdk/groq';
+import {
+  APICallError,
+  type LanguageModel,
+  type ModelMessage,
+  type ProviderMetadata,
+  generateText,
+} from 'ai';
+import { eq } from 'drizzle-orm';
+import sharp from 'sharp';
+import {
+  type DatabaseProvider,
+  InjectDrizzle,
+} from '../drizzle/drizzle.provider';
+import { media, pageImage } from '../drizzle/schema';
+import { StorageService } from '../storage/storage.service';
+import { type AiConfig, type ServerConfig } from '../config/configuration';
+import { PAGE_DEFINITIONS } from '../page/page.definitions';
+import { keywordsFor } from './alt-text.keywords';
+import { generatePrompt, translatePrompt } from './alt-text.prompts';
+import {
+  GenerateAltTextRequestDto,
+  TranslateAltTextRequestDto,
+} from './ai.dto';
+
+// The database column holds 255 characters
+const MAX_LENGTH = 255;
+// What the model gets to see: enough to recognise the scene
+const IMAGE_WIDTH = 768;
+// Room for the answer plus a reasoning model's thinking
+const MAX_OUTPUT_TOKENS = 1024;
+// Per model: a busy free tier can keep a request waiting (or retrying) for
+// minutes; better to move on to the next model
+const TIMEOUT_MS = 10_000;
+
+// A model with the settings it gets on every call
+interface Model {
+  name: string;
+  model: LanguageModel;
+  // Gemini 3 wants its default temperature; others are steadier lower
+  temperature?: number;
+  providerOptions: ProviderMetadata;
+}
+
+/**
+ * The alt text helper of the webapp, on free tiers: Gemini writes an alt
+ * text for a photo (it sees the photo, plus the editor's notes and the
+ * keywords of the photo's page), Groq translates one between Dutch and
+ * English. The Gemini models are tried in order (the newest is often too
+ * busy on the free tier), then Groq writes from the notes alone, without the
+ * photo. One key is enough. The results go back into the field; the editor
+ * saves them.
+ */
+@Injectable()
+export class AiService {
+  private readonly logger = new Logger(AiService.name);
+  private readonly writers: Model[];
+  private readonly translator: Model | null;
+
+  constructor(
+    configService: ConfigService<ServerConfig>,
+    @InjectDrizzle() private readonly db: DatabaseProvider,
+    private readonly storage: StorageService,
+  ) {
+    const config = configService.get<AiConfig>('ai')!;
+    const google = config.geminiApiKey
+      ? createGoogleGenerativeAI({ apiKey: config.geminiApiKey })
+      : null;
+
+    this.writers = google
+      ? config.visionModels.map((name) => ({
+          name,
+          model: google(name),
+          // A one-line answer: little thinking needed
+          providerOptions: {
+            google: { thinkingConfig: { thinkingLevel: 'low' } },
+          },
+        }))
+      : [];
+
+    this.translator = config.groqApiKey
+      ? {
+          name: config.textModel,
+          model: createGroq({ apiKey: config.groqApiKey })(config.textModel),
+          temperature: 0.4,
+          providerOptions: { groq: reasoningOptions(config.textModel) },
+        }
+      : null;
+  }
+
+  async generate(dto: GenerateAltTextRequestDto): Promise<string> {
+    this.assertSetUp();
+
+    const [row] = await this.db
+      .select({ media, page: pageImage.page, section: pageImage.section })
+      .from(media)
+      .leftJoin(pageImage, eq(pageImage.mediaId, media.id))
+      .where(eq(media.id, dto.mediaId))
+      .limit(1);
+    if (!row) throw new NotFoundException('Media not found');
+    if (!row.media.contentType.startsWith('image/')) {
+      throw new BadRequestException('Alt text is only for images');
+    }
+
+    const definition = row.page ? PAGE_DEFINITIONS[row.page] : undefined;
+    const where = definition
+      ? `${definition.label} page, section "${definition.sections[row.section!]?.label ?? row.section}"`
+      : 'not on a page yet';
+    const prompt = [
+      `Where the photo is used: ${where}.`,
+      `Search keywords (use at most one, only if it fits): ${keywordsFor(row.page, dto.language).join('; ')}`,
+      `Editor's notes: ${dto.notes?.trim() || '(none)'}`,
+      dto.otherText?.trim() &&
+        `Alt text in the other language, for context: ${dto.otherText.trim()}`,
+      'Write the alt text.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const system = generatePrompt(dto.language);
+
+    const attempts: [Model, ModelMessage[]][] = [];
+    if (this.writers.length) {
+      const image = await this.loadImage(row.media).catch((error) => {
+        this.logger.warn(`No image for media ${row.media.id}: ${error}`);
+        return null;
+      });
+      const content = image
+        ? [
+            { type: 'text' as const, text: prompt },
+            { type: 'image' as const, image, mediaType: 'image/jpeg' },
+          ]
+        : withoutPhoto(prompt);
+      for (const writer of this.writers) {
+        attempts.push([writer, [{ role: 'user', content }]]);
+      }
+    }
+    if (this.translator) {
+      attempts.push([
+        this.translator,
+        [{ role: 'user', content: withoutPhoto(prompt) }],
+      ]);
+    }
+
+    return this.firstAnswer(system, attempts);
+  }
+
+  translate(dto: TranslateAltTextRequestDto): Promise<string> {
+    this.assertSetUp();
+    if (!dto.text.trim()) throw new BadRequestException('Nothing to translate');
+
+    const messages: ModelMessage[] = [
+      { role: 'user', content: dto.text.trim() },
+    ];
+    const models = this.translator ? [this.translator] : this.writers;
+
+    return this.firstAnswer(
+      translatePrompt(dto.language),
+      models.map((model) => [model, messages]),
+    );
+  }
+
+  private assertSetUp(): void {
+    if (!this.writers.length && !this.translator) {
+      throw new ServiceUnavailableException(
+        'The AI helper is not set up (GEMINI_API_KEY, GROQ_API_KEY)',
+      );
+    }
+  }
+
+  // The 960 copy (or the original) as a small JPEG for the model
+  private async loadImage(row: typeof media.$inferSelect): Promise<Buffer> {
+    const variant = row.variants?.find((v) => v.width >= IMAGE_WIDTH);
+    const file = await this.storage.download(
+      variant?.storageKey ?? row.storageKey,
+    );
+
+    return sharp(file)
+      .rotate()
+      .resize({ width: IMAGE_WIDTH, withoutEnlargement: true })
+      .jpeg({ quality: 80 })
+      .toBuffer();
+  }
+
+  // Tries each model in turn; the first answer wins
+  private async firstAnswer(
+    system: string,
+    attempts: [Model, ModelMessage[]][],
+  ): Promise<string> {
+    let limited = false;
+
+    for (const [model, messages] of attempts) {
+      try {
+        const text = await this.complete(model, system, messages);
+        this.logger.log(`Answered by ${model.name}`);
+        return text;
+      } catch (error) {
+        limited ||= isRateLimit(error);
+        this.logger.warn(`${model.name} failed: ${describe(error)}`);
+      }
+    }
+
+    if (limited) {
+      throw new HttpException(
+        'The AI helper has reached its free limit, try again in a minute',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    throw new ServiceUnavailableException(
+      'The AI helper could not answer, try again in a moment',
+    );
+  }
+
+  private async complete(
+    { name, model, temperature, providerOptions }: Model,
+    system: string,
+    messages: ModelMessage[],
+  ): Promise<string> {
+    const { text } = await generateText({
+      model,
+      system,
+      messages,
+      maxOutputTokens: MAX_OUTPUT_TOKENS,
+      temperature,
+      providerOptions,
+      // The next model is the retry
+      maxRetries: 0,
+      abortSignal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+
+    const clean = cleanUp(text);
+    if (!clean) throw new Error(`${name} gave an empty answer`);
+    return clean;
+  }
+}
+
+const withoutPhoto = (prompt: string) =>
+  `${prompt}\nYou can't see the photo this time. Write only what the notes and the page tell you; don't invent what people do, wear, feel or look like.`;
+
+// Reasoning models on Groq: keep the thinking short (gpt-oss) or off (Qwen),
+// it's a one-line answer
+function reasoningOptions(model: string): Record<string, string> {
+  if (model.startsWith('openai/gpt-oss')) return { reasoningEffort: 'low' };
+  if (model.startsWith('qwen/')) return { reasoningEffort: 'none' };
+  return {};
+}
+
+// One line, without thinking, quotes or a "Alt text:" label
+function cleanUp(text: string): string {
+  const line =
+    text
+      .replace(/<think>[\s\S]*?<\/think>/gi, '')
+      .split('\n')
+      .map((l) => l.trim())
+      .find(Boolean) ?? '';
+
+  return line
+    .replace(/^(alt[- ]?te(xt|kst)|alt)\s*:\s*/i, '')
+    .replace(/^["'“”‘’«»]+|["'“”‘’«»]+$/g, '')
+    .trim()
+    .slice(0, MAX_LENGTH);
+}
+
+const isRateLimit = (error: unknown) =>
+  APICallError.isInstance(error) && error.statusCode === 429;
+
+const describe = (error: unknown) =>
+  APICallError.isInstance(error)
+    ? `${error.statusCode} ${error.message}`
+    : error instanceof Error
+      ? error.message
+      : String(error);

@@ -1,10 +1,26 @@
+// CORS_ORIGINS as a JSON list (["https://a.be","https://b.be"]) or, since
+// hosting panels often strip the quotes, a plain comma-separated list
+// (https://a.be,https://b.be; brackets and quotes are ignored)
+export function parseOrigins(value: string | undefined): string[] {
+  if (!value?.trim()) return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (Array.isArray(parsed)) return parsed.map(String);
+  } catch {
+    // not JSON: a plain list below
+  }
+  return value
+    .replace(/[[\]"']/g, '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+}
+
 export default () => ({
   env: process.env.NODE_ENV,
   port: parseInt(process.env.PORT || '3000'),
   cors: {
-    origins: process.env.CORS_ORIGINS
-      ? (JSON.parse(process.env.CORS_ORIGINS) as string[])
-      : [],
+    origins: parseOrigins(process.env.CORS_ORIGINS),
     maxAge: parseInt(process.env.CORS_MAX_AGE || String(3 * 60 * 60)),
   },
   database: {
@@ -33,6 +49,22 @@ export default () => ({
       issuer: process.env.AUTH_JWT_ISSUER || 'mimedia.be',
     },
   },
+  // Alt text helper in the webapp (free tiers). One key is enough; without
+  // either the buttons say the helper isn't set up.
+  ai: {
+    // Google Gemini: sees the photo, writes new alt texts. Tried in order:
+    // the newest is often too busy on the free tier.
+    geminiApiKey: process.env.GEMINI_API_KEY || '',
+    visionModels: (
+      process.env.AI_VISION_MODELS || 'gemini-3.5-flash,gemini-3.8-flash'
+    )
+      .split(',')
+      .map((model) => model.trim())
+      .filter(Boolean),
+    // Groq: translates, and writes (from the notes) when Gemini fails
+    groqApiKey: process.env.GROQ_API_KEY || '',
+    textModel: process.env.AI_TEXT_MODEL || 'openai/gpt-oss-120b',
+  },
 });
 
 export interface ServerConfig {
@@ -42,6 +74,14 @@ export interface ServerConfig {
   database: DatabaseConfig;
   storage: StorageConfig;
   auth: AuthConfig;
+  ai: AiConfig;
+}
+
+export interface AiConfig {
+  geminiApiKey: string;
+  groqApiKey: string;
+  visionModels: string[];
+  textModel: string;
 }
 
 export interface CorsConfig {

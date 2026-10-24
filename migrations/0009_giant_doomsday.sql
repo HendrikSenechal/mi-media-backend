@@ -1,0 +1,9 @@
+CREATE TABLE `page_list` (
+	`ID` bigint AUTO_INCREMENT NOT NULL,
+	`PAGE` varchar(50) NOT NULL,
+	`LIST_KEY` varchar(50) NOT NULL,
+	`ITEMS` json NOT NULL,
+	`UPDATED_AT` timestamp NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	CONSTRAINT `page_list_ID` PRIMARY KEY(`ID`),
+	CONSTRAINT `idx_page_list_key` UNIQUE(`PAGE`,`LIST_KEY`)
+);

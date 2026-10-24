@@ -10,6 +10,7 @@ import {
 } from '../drizzle/drizzle.provider';
 import { media, pageImage } from '../drizzle/schema';
 import { StorageService } from '../storage/storage.service';
+import { ImageVariantsService, allKeys } from './image-variants.service';
 import { PaginatedResponseDto } from '../common/common.dto';
 import {
   MediaQuery,
@@ -28,6 +29,7 @@ export class MediaService {
     @InjectDrizzle()
     private readonly db: DatabaseProvider,
     private readonly storage: StorageService,
+    private readonly imageVariants: ImageVariantsService,
   ) {}
 
   async getAll(
@@ -72,6 +74,11 @@ export class MediaService {
 
     for (const file of files) {
       const storageKey = await this.storage.upload(STORAGE_PREFIX, file);
+      const info = await this.imageVariants.create(
+        storageKey,
+        file.buffer,
+        file.mimetype,
+      );
 
       try {
         const [{ id }] = await this.db
@@ -82,14 +89,18 @@ export class MediaService {
             contentType: file.mimetype,
             sizeBytes: file.size,
             alt: dto.alt ?? null,
+            altEn: dto.altEn ?? null,
             category: dto.category ?? null,
+            ...info,
           })
           .$returningId();
 
         result.push(await this.getById(id));
       } catch (error) {
-        // Don't leave an orphaned object in the bucket when the insert fails
-        await this.storage.delete(storageKey);
+        // Don't leave orphaned objects in the bucket when the insert fails
+        await this.imageVariants.deleteKeys(
+          allKeys({ storageKey, variants: info.variants }),
+        );
         throw error;
       }
     }
@@ -103,10 +114,14 @@ export class MediaService {
   ): Promise<MediaResponseDto> {
     await this.findRow(id);
 
-    if (dto.alt !== undefined || dto.category !== undefined) {
+    if (
+      dto.alt !== undefined ||
+      dto.altEn !== undefined ||
+      dto.category !== undefined
+    ) {
       await this.db
         .update(media)
-        .set({ alt: dto.alt, category: dto.category })
+        .set({ alt: dto.alt, altEn: dto.altEn, category: dto.category })
         .where(eq(media.id, id));
     }
 
@@ -130,7 +145,7 @@ export class MediaService {
     // Database first: if the bucket delete fails we keep an orphaned file,
     // never a database row pointing to a missing image.
     await this.db.delete(media).where(eq(media.id, id));
-    await this.storage.delete(row.storageKey);
+    await this.imageVariants.deleteKeys(allKeys(row));
   }
 
   private async findRow(id: number): Promise<MediaRow> {
@@ -151,6 +166,15 @@ export class MediaService {
       contentType: row.contentType,
       sizeBytes: row.sizeBytes,
       alt: row.alt,
+      altEn: row.altEn,
+      width: row.width,
+      height: row.height,
+      variants: await Promise.all(
+        (row.variants ?? []).map(async (v) => ({
+          width: v.width,
+          url: await this.storage.getUrl(v.storageKey),
+        })),
+      ),
       category: row.category,
       createdAt: row.createdAt,
     };

@@ -7,7 +7,8 @@ import {
 } from '@nestjs/common';
 import { Role } from '../../common/enums';
 
-// Users may only see themselves ("me" or their own id); administrators may see everyone
+// Users may only see themselves ("me" or their own id); administrators and
+// managers may see everyone
 @Injectable()
 export class CheckUserAccessGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
@@ -23,7 +24,8 @@ export class CheckUserAccessGuard implements CanActivate {
     if (
       id !== 'me' &&
       id !== String(userId) &&
-      !roles.includes(Role.ADMINISTRATOR)
+      !roles.includes(Role.ADMINISTRATOR) &&
+      !roles.includes(Role.MANAGER)
     ) {
       throw new NotFoundException('No user with this id exists');
     }

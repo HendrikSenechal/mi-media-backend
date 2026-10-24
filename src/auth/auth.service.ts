@@ -55,6 +55,23 @@ export class AuthService {
     return payload;
   }
 
+  /** The account behind a token, if it still exists and is active. */
+  async getActiveAccount(
+    id: number,
+  ): Promise<{ id: number; email: string; role: string } | null> {
+    const [account] = await this.db
+      .select({
+        id: user.id,
+        email: user.email,
+        role: user.role,
+        active: user.active,
+      })
+      .from(user)
+      .where(eq(user.id, id));
+    if (!account || !account.active) return null;
+    return { id: account.id, email: account.email, role: account.role };
+  }
+
   async login({ email, password }: LoginRequestDto): Promise<string> {
     const [currentUser] = await this.db
       .select()

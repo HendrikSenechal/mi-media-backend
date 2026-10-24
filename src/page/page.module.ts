@@ -9,5 +9,6 @@ import { MediaModule } from '../media/media.module';
   imports: [DrizzleModule, StorageModule, MediaModule],
   controllers: [PageController],
   providers: [PageService],
+  exports: [PageService],
 })
 export class PageModule {}

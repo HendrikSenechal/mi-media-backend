@@ -13,7 +13,8 @@ services:
       RUSTFS_CONSOLE_ENABLE: 'true'
       RUSTFS_CONSOLE_ADDRESS: ':9001'
 
-  # Creates the dev bucket once storage is up
+  # Creates the dev bucket once storage is up, readable without signing
+  # (like an R2 bucket with a public domain, see R2_PUBLIC_URL)
   storage-init:
     image: amazon/aws-cli:latest
     depends_on:
@@ -24,7 +25,8 @@ services:
       AWS_DEFAULT_REGION: us-east-1
     entrypoint: >
       /bin/sh -c "
-      until aws --endpoint-url http://storage:9000 s3api head-bucket --bucket mi-media-dev 2>/dev/null || aws --endpoint-url http://storage:9000 s3 mb s3://mi-media-dev; do sleep 1; done
+      until aws --endpoint-url http://storage:9000 s3api head-bucket --bucket mi-media-dev 2>/dev/null || aws --endpoint-url http://storage:9000 s3 mb s3://mi-media-dev; do sleep 1; done &&
+      aws --endpoint-url http://storage:9000 s3api put-bucket-policy --bucket mi-media-dev --policy '{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"AWS\":[\"*\"]},\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:aws:s3:::mi-media-dev/*\"]}]}'
       "
 
 volumes:

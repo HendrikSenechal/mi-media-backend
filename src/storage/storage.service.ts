@@ -34,18 +34,35 @@ export class StorageService {
   async upload(prefix: string, file: Express.Multer.File): Promise<string> {
     const key = `${prefix}/${randomUUID()}${extname(file.originalname).toLowerCase()}`;
 
+    await this.put(key, file.buffer, file.mimetype);
+
+    return key;
+  }
+
+  /** Stores content under an exact key (e.g. a variant next to its original). */
+  async put(key: string, body: Buffer, contentType: string): Promise<void> {
     await this.client.send(
       new PutObjectCommand({
         Bucket: this.config.bucket,
         Key: key,
-        Body: file.buffer,
-        ContentType: file.mimetype,
+        Body: body,
+        ContentType: contentType,
         // Keys are unique, so the content behind a key never changes
         CacheControl: 'public, max-age=31536000, immutable',
       }),
     );
+  }
 
-    return key;
+  async download(key: string): Promise<Buffer> {
+    const { Body } = await this.client.send(
+      new GetObjectCommand({ Bucket: this.config.bucket, Key: key }),
+    );
+
+    if (!Body) {
+      throw new Error(`Object ${key} has no content`);
+    }
+
+    return Buffer.from(await Body.transformToByteArray());
   }
 
   async delete(key: string): Promise<void> {

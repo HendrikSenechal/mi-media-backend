@@ -11,8 +11,12 @@ import { HttpExceptionFilter } from './lib/http-exception.filter';
 import { DrizzleQueryErrorFilter } from './drizzle/drizzle-query-error.filter';
 import helmet from 'helmet';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
+import { migrateOnStart } from './drizzle/migrate-on-start';
 
 async function bootstrap() {
+  // New migrations first (only with RUN_MIGRATIONS=true, see migrate-on-start)
+  await migrateOnStart();
+
   const app = await NestFactory.create(AppModule);
 
   app.setGlobalPrefix('api');

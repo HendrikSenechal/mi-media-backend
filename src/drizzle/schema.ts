@@ -1,14 +1,23 @@
 import {
+  type AnyMySqlColumn,
   mysqlTable,
   varchar,
   int,
   bigint,
   timestamp,
   index,
+  json,
+  text,
   tinyint,
   unique,
 } from 'drizzle-orm/mysql-core';
-import { Role } from '../common/enums';
+import { ColorMode, Role, Theme } from '../common/enums';
+
+export interface MediaVariant {
+  width: number;
+  storageKey: string;
+  sizeBytes: number;
+}
 
 export const user = mysqlTable('user', {
   id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
@@ -20,6 +29,20 @@ export const user = mysqlTable('user', {
   lastname: varchar('LASTNAME', { length: 255 }).notNull(),
   password: varchar('PASSWORD', { length: 255 }).notNull(),
   role: varchar('ROLE', { length: 20 }).$type<Role>().notNull(),
+  theme: varchar('THEME', { length: 20 })
+    .$type<Theme>()
+    .default(Theme.MIMEDIA)
+    .notNull(),
+  colorMode: varchar('COLOR_MODE', { length: 10 })
+    .$type<ColorMode>()
+    .default(ColorMode.LIGHT)
+    .notNull(),
+  // Profile picture, already cropped to a square in the webapp. The user owns
+  // the media row: replacing or removing the picture deletes it.
+  avatarMediaId: bigint('AVATAR_MEDIA_ID', { mode: 'number' }).references(
+    (): AnyMySqlColumn => media.id,
+    { onDelete: 'set null', onUpdate: 'restrict' },
+  ),
 });
 
 export const media = mysqlTable(
@@ -31,7 +54,14 @@ export const media = mysqlTable(
     originalName: varchar('ORIGINAL_NAME', { length: 255 }).notNull(),
     contentType: varchar('CONTENT_TYPE', { length: 100 }).notNull(),
     sizeBytes: int('SIZE_BYTES').notNull(),
+    // Alt text: ALT in Dutch, ALT_EN in English
     alt: varchar('ALT', { length: 255 }),
+    altEn: varchar('ALT_EN', { length: 255 }),
+    // Pixel size of the original (images only)
+    width: int('WIDTH'),
+    height: int('HEIGHT'),
+    // Smaller WebP copies of an image, for srcset; deleted with the media row
+    variants: json('VARIANTS').$type<MediaVariant[]>(),
     category: varchar('CATEGORY', { length: 50 }),
     createdAt: timestamp('CREATED_AT', { mode: 'string' })
       .defaultNow()
@@ -61,3 +91,47 @@ export const pageImage = mysqlTable(
     unique('idx_page_image_media').on(table.mediaId),
   ],
 );
+
+// An edited text of a website page, per language: overrides the text the
+// site ships with (its translation key). Without a row the default shows.
+export const pageText = mysqlTable(
+  'page_text',
+  {
+    id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+    page: varchar('PAGE', { length: 50 }).notNull(),
+    textKey: varchar('TEXT_KEY', { length: 150 }).notNull(),
+    lang: varchar('LANG', { length: 5 }).notNull(),
+    value: text('VALUE').notNull(),
+    updatedAt: timestamp('UPDATED_AT', { mode: 'string' })
+      .defaultNow()
+      .onUpdateNow()
+      .notNull(),
+  },
+  (table) => [unique('idx_page_text_key_lang').on(table.textKey, table.lang)],
+);
+
+// A list on a website page whose items can be added and removed in the
+// admin (the team, the FAQ): all its items as JSON, in order, each with its
+// texts per language (and, for the team, its photo slot). Without a row the
+// page shows the items it ships with.
+export const pageList = mysqlTable(
+  'page_list',
+  {
+    id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+    page: varchar('PAGE', { length: 50 }).notNull(),
+    listKey: varchar('LIST_KEY', { length: 50 }).notNull(),
+    items: json('ITEMS').notNull(),
+    updatedAt: timestamp('UPDATED_AT', { mode: 'string' })
+      .defaultNow()
+      .onUpdateNow()
+      .notNull(),
+  },
+  (table) => [unique('idx_page_list_key').on(table.page, table.listKey)],
+);
+
+export const checklistItem = mysqlTable('checklist_item', {
+  id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+  name: varchar('NAME', { length: 255 }).notNull(),
+  checked: tinyint('CHECKED').default(0).notNull(),
+  createdAt: timestamp('CREATED_AT', { mode: 'string' }).defaultNow().notNull(),
+});

@@ -1,0 +1,2 @@
+ALTER TABLE `user` ADD `AVATAR_MEDIA_ID` bigint;--> statement-breakpoint
+ALTER TABLE `user` ADD CONSTRAINT `user_AVATAR_MEDIA_ID_media_ID_fk` FOREIGN KEY (`AVATAR_MEDIA_ID`) REFERENCES `media`(`ID`) ON DELETE set null ON UPDATE restrict;

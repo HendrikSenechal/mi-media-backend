@@ -5,8 +5,8 @@ import { eq } from 'drizzle-orm';
 import * as schema from './schema';
 import { Role } from '../common/enums';
 
-// Creates (or resets the password of) the admin account from
-// SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD in the env file.
+// Creates the admin account for SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD from
+// the env file, or resets an existing one (name, password, role, active).
 
 const connection = mysql.createPool({
   uri: process.env.DATABASE_URL,
@@ -35,6 +35,15 @@ async function seedAdmin() {
     memoryCost: parseInt(process.env.AUTH_HASH_MEMORY_COST || '65536'),
   });
 
+  // Applied to a new account and to an existing one alike
+  const admin = {
+    name: 'Hendrik',
+    lastname: 'Senechal',
+    password: hash,
+    role: Role.ADMINISTRATOR,
+    active: 1,
+  };
+
   const [existing] = await db
     .select()
     .from(schema.user)
@@ -43,16 +52,10 @@ async function seedAdmin() {
   if (existing) {
     await db
       .update(schema.user)
-      .set({ password: hash, role: Role.ADMINISTRATOR, active: 1 })
+      .set(admin)
       .where(eq(schema.user.id, existing.id));
   } else {
-    await db.insert(schema.user).values({
-      email,
-      name: 'Admin',
-      lastname: 'Mi Media',
-      password: hash,
-      role: Role.ADMINISTRATOR,
-    });
+    await db.insert(schema.user).values({ email, ...admin });
   }
 
   console.log('✅ Admin user seeded successfully\n');

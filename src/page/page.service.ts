@@ -1,7 +1,7 @@
 import {
   BadRequestException,
+  FileTypeValidator,
   Injectable,
-  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { and, asc, eq } from 'drizzle-orm';
@@ -12,26 +12,72 @@ import {
 import { media, pageImage } from '../drizzle/schema';
 import { StorageService } from '../storage/storage.service';
 import { MediaRow, MediaService } from '../media/media.service';
-import { PAGE_DEFINITIONS, getSectionSize } from './page.definitions';
+import { ImageVariantsService, allKeys } from '../media/image-variants.service';
 import {
+  ALLOWED_TYPES,
+  ALLOWED_VIDEO_TYPES,
+  MAX_FILE_SIZE,
+  MAX_VIDEO_SIZE,
+} from '../media/media.constants';
+import {
+  MAX_OPEN_SECTION_SIZE,
+  PAGE_DEFINITIONS,
+  SectionKind,
+  getSection,
+} from './page.definitions';
+import {
+  PageDefinitionResponseDto,
   PageImageResponseDto,
   PageResponseDto,
   SetPageImageRequestDto,
+  UpdatePageImageAltRequestDto,
 } from './page.dto';
+
+// What a slot accepts, per section kind. The type is checked on the file's
+// content (magic numbers), not only on the name/mimetype the browser sends.
+const FILE_RULES: Record<
+  SectionKind,
+  { types: RegExp; maxSize: number; label: string }
+> = {
+  image: {
+    types: ALLOWED_TYPES,
+    maxSize: MAX_FILE_SIZE,
+    label: 'an image (jpeg, png, webp, avif or gif)',
+  },
+  video: {
+    types: ALLOWED_VIDEO_TYPES,
+    maxSize: MAX_VIDEO_SIZE,
+    label: 'a video (mp4 or webm)',
+  },
+};
 
 @Injectable()
 export class PageService {
-  private readonly logger = new Logger(PageService.name);
-
   constructor(
     @InjectDrizzle()
     private readonly db: DatabaseProvider,
     private readonly storage: StorageService,
     private readonly mediaService: MediaService,
+    private readonly imageVariants: ImageVariantsService,
   ) {}
 
+  /** Every page with its sections, for the admin's page editor. */
+  getDefinitions(): PageDefinitionResponseDto[] {
+    return Object.entries(PAGE_DEFINITIONS).map(([page, definition]) => ({
+      page,
+      label: definition.label,
+      sections: Object.entries(definition.sections).map(([section, s]) => ({
+        section,
+        label: s.label,
+        size: s.size,
+        kind: s.kind ?? 'image',
+        description: s.description ?? null,
+      })),
+    }));
+  }
+
   async getPage(page: string): Promise<PageResponseDto> {
-    const sections = PAGE_DEFINITIONS[page];
+    const sections = PAGE_DEFINITIONS[page]?.sections;
 
     if (!sections) {
       throw new NotFoundException('No page with this name exists');
@@ -70,12 +116,19 @@ export class PageService {
     file: Express.Multer.File,
     dto: SetPageImageRequestDto,
   ): Promise<PageImageResponseDto> {
-    this.assertSlot(page, section, position);
+    const definition = this.assertSlot(page, section, position);
+    await this.assertFile(definition.kind ?? 'image', file);
 
     // Upload first: if anything below fails, the current image stays visible
     const storageKey = await this.storage.upload(
       `pages/${page}/${section}`,
       file,
+    );
+    // Smaller WebP copies for srcset (images only)
+    const info = await this.imageVariants.create(
+      storageKey,
+      file.buffer,
+      file.mimetype,
     );
 
     let previous: MediaRow | undefined;
@@ -96,9 +149,12 @@ export class PageService {
             originalName: file.originalname,
             contentType: file.mimetype,
             sizeBytes: file.size,
-            // Keep the previous alt text unless a new one is given
-            alt: dto.alt ?? existing?.media.alt ?? null,
+            // A new photo needs its own description: the previous alt text
+            // described the old one, so it isn't carried over
+            alt: dto.alt || null,
+            altEn: dto.altEn || null,
             category: page,
+            ...info,
           })
           .$returningId();
 
@@ -116,13 +172,47 @@ export class PageService {
         }
       });
     } catch (error) {
-      // Nothing points to the new file: remove it again
-      await this.deleteFile(storageKey);
+      // Nothing points to the new files: remove them again
+      await this.imageVariants.deleteKeys(
+        allKeys({ storageKey, variants: info.variants }),
+      );
       throw error;
     }
 
     if (previous) {
-      await this.deleteFile(previous.storageKey);
+      await this.imageVariants.deleteKeys(allKeys(previous));
+    }
+
+    return this.getSlot(page, section, position);
+  }
+
+  /** Sets the alt text (Dutch and/or English) of the image in a slot. */
+  async updateAlt(
+    page: string,
+    section: string,
+    position: number,
+    { alt, altEn }: UpdatePageImageAltRequestDto,
+  ): Promise<PageImageResponseDto> {
+    this.assertSlot(page, section, position);
+
+    const [row] = await this.db
+      .select({ mediaId: pageImage.mediaId })
+      .from(pageImage)
+      .where(this.slotWhere(page, section, position));
+
+    if (!row) {
+      throw new NotFoundException('There is no image in this slot');
+    }
+
+    // An empty field clears the text
+    const clean = (value?: string | null) =>
+      value === undefined ? undefined : value?.trim() || null;
+
+    if (alt !== undefined || altEn !== undefined) {
+      await this.db
+        .update(media)
+        .set({ alt: clean(alt), altEn: clean(altEn) })
+        .where(eq(media.id, row.mediaId));
     }
 
     return this.getSlot(page, section, position);
@@ -154,7 +244,7 @@ export class PageService {
       return existing.media;
     });
 
-    await this.deleteFile(removed.storageKey);
+    await this.imageVariants.deleteKeys(allKeys(removed));
   }
 
   private async getSlot(
@@ -172,16 +262,38 @@ export class PageService {
   }
 
   private assertSlot(page: string, section: string, position: number) {
-    const size = getSectionSize(page, section);
+    const definition = getSection(page, section);
 
-    if (size === undefined) {
+    if (!definition) {
       throw new NotFoundException('No page section with this name exists');
     }
+
+    const size = definition.size ?? MAX_OPEN_SECTION_SIZE;
 
     if (position < 1 || position > size) {
       throw new BadRequestException(
         `Position must be between 1 and ${size} for this section`,
       );
+    }
+
+    return definition;
+  }
+
+  private async assertFile(kind: SectionKind, file: Express.Multer.File) {
+    const rules = FILE_RULES[kind];
+
+    if (file.size > rules.maxSize) {
+      throw new BadRequestException(
+        `This file is larger than ${rules.maxSize / 1024 / 1024} MB`,
+      );
+    }
+
+    const typeOk = await new FileTypeValidator({
+      fileType: rules.types,
+    }).isValid(file);
+
+    if (!typeOk) {
+      throw new BadRequestException(`This section only accepts ${rules.label}`);
     }
   }
 
@@ -191,17 +303,6 @@ export class PageService {
       eq(pageImage.section, section),
       eq(pageImage.position, position),
     );
-  }
-
-  // The database is already correct at this point; a failed delete only
-  // leaves an unused file behind, so log it instead of failing the request.
-  private async deleteFile(key: string) {
-    try {
-      await this.storage.delete(key);
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      this.logger.warn(`Could not delete ${key} from storage: ${reason}`);
-    }
   }
 
   private async toResponse(

@@ -1,0 +1,1 @@
+ALTER TABLE `user` ADD `THEME` varchar(20) DEFAULT 'mimedia' NOT NULL;

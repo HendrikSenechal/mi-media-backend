@@ -31,14 +31,9 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException('You need to be signed in');
     }
 
+    let payload: Awaited<ReturnType<AuthService['verifyJwt']>>;
     try {
-      const payload = await this.authService.verifyJwt(token);
-
-      request.user = {
-        id: payload.sub,
-        roles: payload.roles,
-        email: payload.email,
-      };
+      payload = await this.authService.verifyJwt(token);
     } catch (err) {
       if (err instanceof Error && err.name === 'TokenExpiredError') {
         throw new UnauthorizedException('Token has expired');
@@ -46,6 +41,20 @@ export class AuthGuard implements CanActivate {
         throw new UnauthorizedException('Invalid authentication token');
       }
     }
+
+    // The account as it is now, not as it was when the token was made: a
+    // deactivated or deleted account is signed out straight away, and a
+    // changed role counts from the next request
+    const account = await this.authService.getActiveAccount(payload.sub);
+    if (!account) {
+      throw new UnauthorizedException('This account is no longer active');
+    }
+
+    request.user = {
+      id: account.id,
+      roles: [account.role],
+      email: account.email,
+    };
     return true;
   }
 

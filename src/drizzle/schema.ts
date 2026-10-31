@@ -196,6 +196,64 @@ export const client = mysqlTable(
   ],
 );
 
+export interface RequestEventDay {
+  // "2026-10-03T14:30" as typed in the form
+  start: string;
+  end?: string;
+}
+
+// Requests from the website's contact form, kept next to the email. Linked to
+// a client when the VAT number (or else the email) matches one.
+export const request = mysqlTable(
+  'request',
+  {
+    id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+    // booking: with a location and dates; question: without
+    type: varchar('TYPE', { length: 10 })
+      .$type<'booking' | 'question'>()
+      .notNull(),
+    status: varchar('STATUS', { length: 10 })
+      .$type<'new' | 'handled'>()
+      .default('new')
+      .notNull(),
+    firstName: varchar('FIRST_NAME', { length: 255 }).notNull(),
+    surname: varchar('SURNAME', { length: 255 }),
+    email: varchar('EMAIL', { length: 255 }).notNull(),
+    phone: varchar('PHONE', { length: 50 }),
+    message: text('MESSAGE').notNull(),
+    companyName: varchar('COMPANY_NAME', { length: 255 }),
+    // As typed, and normalized for matching (BE0123456749)
+    vatNumber: varchar('VAT_NUMBER', { length: 50 }),
+    vatNormalized: varchar('VAT_NORMALIZED', { length: 20 }),
+    billingAddress: varchar('BILLING_ADDRESS', { length: 500 }),
+    location: varchar('LOCATION', { length: 500 }),
+    eventDays: json('EVENT_DAYS').$type<RequestEventDay[]>(),
+    // The website page it was sent from, and its language
+    page: varchar('PAGE', { length: 255 }),
+    language: varchar('LANGUAGE', { length: 2 }),
+    clientId: bigint('CLIENT_ID', { mode: 'number' }).references(
+      () => client.id,
+      { onDelete: 'set null', onUpdate: 'restrict' },
+    ),
+    // How it got its client: vat, email (automatic) or manual
+    linkedBy: varchar('LINKED_BY', { length: 10 }).$type<
+      'vat' | 'email' | 'manual'
+    >(),
+    createdAt: timestamp('CREATED_AT', { mode: 'string' })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp('UPDATED_AT', { mode: 'string' })
+      .defaultNow()
+      .onUpdateNow()
+      .notNull(),
+  },
+  (table) => [
+    index('idx_request_client').on(table.clientId),
+    index('idx_request_vat').on(table.vatNormalized),
+    index('idx_request_status').on(table.status),
+  ],
+);
+
 export const checklistItem = mysqlTable('checklist_item', {
   id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
   name: varchar('NAME', { length: 255 }).notNull(),

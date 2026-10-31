@@ -54,6 +54,23 @@ export function normalizeWebsite(
   }
 }
 
+/**
+ * A VAT number in one comparable form: country code plus digits, Belgian
+ * numbers always 10 digits (BE0123456749). Bare digits count as Belgian.
+ * Null when there's nothing usable.
+ */
+export function normalizeVat(value: string | null | undefined): string | null {
+  if (empty(value)) return null;
+  let vat = value!.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (/^\d{9,10}$/.test(vat)) vat = `BE${vat}`;
+  if (/^BE\d{9}$/.test(vat)) vat = `BE0${vat.slice(2)}`;
+  return /^[A-Z]{2}[0-9A-Z]{8,12}$/.test(vat) ? vat : null;
+}
+
+/** The Belgian enterprise number inside a normalized VAT number, if any. */
+export const enterpriseNumberFromVat = (vat: string | null) =>
+  vat && /^BE\d{10}$/.test(vat) ? vat.slice(2) : null;
+
 /** Trimmed text, or null when empty. */
 export const text = (value: string | null | undefined) =>
   empty(value) ? null : value!.trim();

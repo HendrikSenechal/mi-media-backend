@@ -18,6 +18,7 @@ import { ChecklistModule } from './checklist/checklist.module';
 import { AiModule } from './ai/ai.module';
 import { StatusModule } from './status/status.module';
 import { ClientModule } from './client/client.module';
+import { RequestModule } from './request/request.module';
 import { APP_GUARD } from '@nestjs/core';
 import { AuthGuard } from './auth/guards/auth.guard';
 import { RolesGuard } from './auth/guards/roles.guard';
@@ -43,6 +44,7 @@ import { RolesGuard } from './auth/guards/roles.guard';
     AiModule,
     StatusModule,
     ClientModule,
+    RequestModule,
   ],
   controllers: [AppController, HealthController],
   providers: [

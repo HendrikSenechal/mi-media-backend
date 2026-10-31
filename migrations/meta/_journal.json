@@ -85,6 +85,13 @@
       "when": 1793469902873,
       "tag": "0011_famous_hellion",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "5",
+      "when": 1793470871020,
+      "tag": "0012_strange_slyde",
+      "breakpoints": true
     }
   ]
 }

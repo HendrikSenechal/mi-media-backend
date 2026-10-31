@@ -3,6 +3,7 @@ import {
   IsBoolean,
   IsEmail,
   IsIn,
+  IsInt,
   IsNumber,
   IsOptional,
   IsString,
@@ -123,6 +124,15 @@ export class CreateClientRequestDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @ApiProperty({
+    required: false,
+    example: 12,
+    description: 'Made from this website request: link it to the new client',
+  })
+  @IsOptional()
+  @IsInt()
+  requestId?: number;
 }
 
 export class UpdateClientRequestDto extends PartialType(

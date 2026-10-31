@@ -1,0 +1,216 @@
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { and, desc, eq, isNull, like, or, sql, type SQL } from 'drizzle-orm';
+import {
+  type DatabaseProvider,
+  InjectDrizzle,
+} from '../drizzle/drizzle.provider';
+import { client, request } from '../drizzle/schema';
+import { enterpriseNumberFromVat, normalizeVat } from '../client/client.format';
+import {
+  CreateRequestDto,
+  RequestResponseDto,
+  RequestStatus,
+  UpdateRequestDto,
+} from './request.dto';
+
+// The public form: at most this many requests per visitor per window
+const RATE_LIMIT = 5;
+const RATE_WINDOW_MS = 10 * 60 * 1000;
+
+export interface RequestFilter {
+  status?: RequestStatus | 'all';
+  clientId?: number;
+  unlinked?: boolean;
+  search?: string;
+}
+
+type Link = { clientId: number; linkedBy: 'vat' | 'email' } | null;
+
+/** Requests from the website's contact form, linked to clients. */
+@Injectable()
+export class RequestService {
+  // Recent requests per visitor (IP), in memory only, never stored
+  private readonly recent = new Map<string, number[]>();
+
+  constructor(@InjectDrizzle() private readonly db: DatabaseProvider) {}
+
+  /** A new request from the website; linked to a client when one matches. */
+  async create(dto: CreateRequestDto, visitor: string): Promise<void> {
+    this.assertNotTooMany(visitor);
+
+    const text = (value?: string) => value?.trim() || null;
+    const eventDays = (dto.eventDays ?? []).filter((day) => day.start?.trim());
+    const location = text(dto.location);
+    const email = dto.email.trim().toLowerCase();
+    const vatNormalized = normalizeVat(dto.vatNumber);
+    const link = await this.findClient(vatNormalized, email);
+
+    await this.db.insert(request).values({
+      type: location || eventDays.length ? 'booking' : 'question',
+      firstName: dto.firstName.trim(),
+      surname: text(dto.surname),
+      email,
+      phone: text(dto.phone),
+      message: dto.message.trim(),
+      companyName: text(dto.companyName),
+      vatNumber: text(dto.vatNumber),
+      vatNormalized,
+      billingAddress: text(dto.billingAddress),
+      location,
+      eventDays: eventDays.length ? eventDays : null,
+      page: text(dto.page),
+      language: dto.lang ?? null,
+      clientId: link?.clientId ?? null,
+      linkedBy: link?.linkedBy ?? null,
+    });
+  }
+
+  async getAll(filter: RequestFilter = {}): Promise<RequestResponseDto[]> {
+    const conditions: SQL[] = [];
+    if (filter.status && filter.status !== 'all') {
+      conditions.push(eq(request.status, filter.status));
+    }
+    if (filter.clientId !== undefined) {
+      conditions.push(eq(request.clientId, filter.clientId));
+    }
+    if (filter.unlinked) conditions.push(isNull(request.clientId));
+    const term = filter.search?.trim();
+    if (term) {
+      const pattern = `%${term.replace(/[\\%_]/g, '\\$&')}%`;
+      conditions.push(
+        or(
+          like(request.firstName, pattern),
+          like(request.surname, pattern),
+          like(request.email, pattern),
+          like(request.companyName, pattern),
+          like(request.message, pattern),
+        )!,
+      );
+    }
+
+    const rows = await this.query()
+      .where(conditions.length ? and(...conditions) : undefined)
+      .orderBy(desc(request.createdAt), desc(request.id));
+    return rows.map(toResponse);
+  }
+
+  async getById(id: number): Promise<RequestResponseDto> {
+    const [row] = await this.query().where(eq(request.id, id));
+    if (!row) throw new NotFoundException('No request with this id exists');
+    return toResponse(row);
+  }
+
+  /** How many requests are still new (the badge in the menu). */
+  async countNew(): Promise<number> {
+    const [{ count }] = await this.db
+      .select({ count: sql<number>`count(*)` })
+      .from(request)
+      .where(eq(request.status, 'new'));
+    return Number(count);
+  }
+
+  async update(id: number, dto: UpdateRequestDto): Promise<RequestResponseDto> {
+    await this.getById(id);
+    const changes: Partial<typeof request.$inferInsert> = {};
+    if (dto.status !== undefined) changes.status = dto.status;
+    if (dto.clientId !== undefined) {
+      if (dto.clientId !== null) await this.assertClient(dto.clientId);
+      changes.clientId = dto.clientId;
+      changes.linkedBy = dto.clientId === null ? null : 'manual';
+    }
+    if (Object.keys(changes).length) {
+      await this.db.update(request).set(changes).where(eq(request.id, id));
+    }
+    return this.getById(id);
+  }
+
+  async remove(id: number): Promise<void> {
+    await this.getById(id);
+    await this.db.delete(request).where(eq(request.id, id));
+  }
+
+  // The client this request belongs to: by VAT number (enterprise number),
+  // else by email when exactly one client has it
+  private async findClient(
+    vatNormalized: string | null,
+    email: string,
+  ): Promise<Link> {
+    const enterpriseNumber = enterpriseNumberFromVat(vatNormalized);
+    if (enterpriseNumber) {
+      const [match] = await this.db
+        .select({ id: client.id })
+        .from(client)
+        .where(eq(client.enterpriseNumber, enterpriseNumber));
+      if (match) return { clientId: match.id, linkedBy: 'vat' };
+    }
+    const matches = await this.db
+      .select({ id: client.id })
+      .from(client)
+      .where(eq(client.email, email))
+      .limit(2);
+    return matches.length === 1
+      ? { clientId: matches[0].id, linkedBy: 'email' }
+      : null;
+  }
+
+  private async assertClient(id: number) {
+    const [found] = await this.db
+      .select({ id: client.id })
+      .from(client)
+      .where(eq(client.id, id));
+    if (!found) throw new BadRequestException('No client with this id exists');
+  }
+
+  private assertNotTooMany(visitor: string) {
+    const now = Date.now();
+    const times = (this.recent.get(visitor) ?? []).filter(
+      (t) => now - t < RATE_WINDOW_MS,
+    );
+    if (times.length >= RATE_LIMIT) {
+      throw new HttpException(
+        'Too many requests, try again later',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    times.push(now);
+    this.recent.set(visitor, times);
+    // Keep the map small: forget visitors without recent requests
+    if (this.recent.size > 1000) {
+      for (const [key, list] of this.recent) {
+        if (!list.some((t) => now - t < RATE_WINDOW_MS))
+          this.recent.delete(key);
+      }
+    }
+  }
+
+  private query() {
+    return this.db
+      .select({ request, clientName: client.name })
+      .from(request)
+      .leftJoin(client, eq(client.id, request.clientId))
+      .$dynamic();
+  }
+}
+
+function toResponse({
+  request: row,
+  clientName,
+}: {
+  request: typeof request.$inferSelect;
+  clientName: string | null;
+}): RequestResponseDto {
+  return {
+    ...row,
+    eventDays: row.eventDays ?? [],
+    client:
+      row.clientId !== null && clientName !== null
+        ? { id: row.clientId, name: clientName }
+        : null,
+  };
+}

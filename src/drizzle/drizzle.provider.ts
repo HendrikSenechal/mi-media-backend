@@ -7,21 +7,33 @@ import * as schema from './schema';
 
 export const DrizzleAsyncProvider = 'DrizzleAsyncProvider';
 
+type CallbackConnection = {
+  query: (sql: string, callback: (error: unknown) => void) => void;
+};
+
 export const drizzleProvider = [
   {
     provide: DrizzleAsyncProvider,
     inject: [ConfigService],
     useFactory: (configService: ConfigService<ServerConfig>) => {
       const databaseConfig = configService.get<DatabaseConfig>('database')!;
-
-      return drizzle({
-        client: mysql.createPool({
-          uri: databaseConfig.url,
-          connectionLimit: 5,
-        }),
-        mode: 'default',
-        schema,
+      const pool = mysql.createPool({
+        uri: databaseConfig.url,
+        connectionLimit: 5,
       });
+      // TIMESTAMP columns come back in the session's time zone: UTC on every
+      // connection, so they read the same whatever the server's own zone
+      // (the webapp shows them in the viewer's local time)
+      // (the event hands over mysql2's callback connection, not the promise
+      // one its types suggest)
+      pool.on('connection', (connection) => {
+        (connection as unknown as CallbackConnection).query(
+          "SET time_zone = '+00:00'",
+          () => {},
+        );
+      });
+
+      return drizzle({ client: pool, mode: 'default', schema });
     },
   },
 ];

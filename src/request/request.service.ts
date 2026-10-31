@@ -10,7 +10,7 @@ import {
   type DatabaseProvider,
   InjectDrizzle,
 } from '../drizzle/drizzle.provider';
-import { client, request } from '../drizzle/schema';
+import { client, commission, request } from '../drizzle/schema';
 import { enterpriseNumberFromVat, normalizeVat } from '../client/client.format';
 import {
   CreateRequestDto,
@@ -191,9 +191,15 @@ export class RequestService {
 
   private query() {
     return this.db
-      .select({ request, clientName: client.name })
+      .select({
+        request,
+        clientName: client.name,
+        commissionId: commission.id,
+        commissionTitle: commission.title,
+      })
       .from(request)
       .leftJoin(client, eq(client.id, request.clientId))
+      .leftJoin(commission, eq(commission.requestId, request.id))
       .$dynamic();
   }
 }
@@ -201,9 +207,13 @@ export class RequestService {
 function toResponse({
   request: row,
   clientName,
+  commissionId,
+  commissionTitle,
 }: {
   request: typeof request.$inferSelect;
   clientName: string | null;
+  commissionId: number | null;
+  commissionTitle: string | null;
 }): RequestResponseDto {
   return {
     ...row,
@@ -211,6 +221,10 @@ function toResponse({
     client:
       row.clientId !== null && clientName !== null
         ? { id: row.clientId, name: clientName }
+        : null,
+    commission:
+      commissionId !== null
+        ? { id: commissionId, title: commissionTitle ?? '' }
         : null,
   };
 }

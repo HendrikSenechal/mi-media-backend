@@ -13,8 +13,10 @@ import {
   ValidateNested,
 } from 'class-validator';
 
-export const REQUEST_STATUSES = ['new', 'handled'] as const;
+// converted: turned into a commission (only by converting, not by hand)
+export const REQUEST_STATUSES = ['new', 'handled', 'converted'] as const;
 export type RequestStatus = (typeof REQUEST_STATUSES)[number];
+const SETTABLE_STATUSES = ['new', 'handled'] as const;
 
 export class RequestEventDayDto {
   @ApiProperty({ example: '2026-10-03T14:30' })
@@ -110,10 +112,10 @@ export class CreateRequestDto {
 }
 
 export class UpdateRequestDto {
-  @ApiProperty({ required: false, enum: REQUEST_STATUSES })
+  @ApiProperty({ required: false, enum: SETTABLE_STATUSES })
   @IsOptional()
-  @IsIn(REQUEST_STATUSES)
-  status?: RequestStatus;
+  @IsIn(SETTABLE_STATUSES)
+  status?: (typeof SETTABLE_STATUSES)[number];
 
   @ApiProperty({
     required: false,
@@ -185,6 +187,13 @@ export class RequestResponseDto {
 
   @ApiProperty({ nullable: true, type: RequestClientDto })
   client: RequestClientDto | null;
+
+  @ApiProperty({
+    nullable: true,
+    type: RequestClientDto,
+    description: 'The commission it was converted to',
+  })
+  commission: { id: number; title: string } | null;
 
   @ApiProperty({ nullable: true, enum: ['vat', 'email', 'manual'] })
   linkedBy: 'vat' | 'email' | 'manual' | null;

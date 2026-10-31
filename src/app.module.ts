@@ -19,6 +19,8 @@ import { AiModule } from './ai/ai.module';
 import { StatusModule } from './status/status.module';
 import { ClientModule } from './client/client.module';
 import { RequestModule } from './request/request.module';
+import { LocationModule } from './location/location.module';
+import { CommissionModule } from './commission/commission.module';
 import { APP_GUARD } from '@nestjs/core';
 import { AuthGuard } from './auth/guards/auth.guard';
 import { RolesGuard } from './auth/guards/roles.guard';
@@ -45,6 +47,8 @@ import { RolesGuard } from './auth/guards/roles.guard';
     StatusModule,
     ClientModule,
     RequestModule,
+    LocationModule,
+    CommissionModule,
   ],
   controllers: [AppController, HealthController],
   providers: [

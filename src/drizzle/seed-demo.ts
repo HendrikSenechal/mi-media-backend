@@ -1,15 +1,27 @@
-// Demo clients and website requests for the webapp (Klanten, Aanvragen):
-// pnpm db:seed:demo:dev
+// Demo clients, website requests, locations and commissions for the webapp
+// (Klanten, Aanvragen, Commissies): pnpm db:seed:demo:dev
 //
 // Only for a development database (its name must end in -dev). Run it again
-// any time: it first removes the demo rows it made before (clients whose
-// notes start with DEMO_MARK, requests from @example.com addresses).
+// any time: it first removes the demo rows it made before (clients and
+// locations whose notes start with DEMO_MARK, with their commissions;
+// requests from @example.com addresses).
 // The people and companies are made up; the addresses are real streets.
 import 'reflect-metadata';
-import { eq, like, or } from 'drizzle-orm';
+import { eq, inArray, like, or } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/mysql2';
 import * as mysql from 'mysql2/promise';
-import { client, request, user, type RequestEventDay } from './schema';
+import {
+  assignment,
+  assignmentPeriod,
+  client,
+  commission,
+  location,
+  periodCrew,
+  request,
+  user,
+  type RequestEventDay,
+} from './schema';
+import { Role } from '../common/enums';
 
 const DEMO_MARK = 'Testdata.';
 
@@ -174,6 +186,8 @@ const CLIENTS: ClientSeed[] = [
 
 type RequestSeed = Omit<typeof request.$inferInsert, 'clientId'> & {
   client?: string;
+  // Named, to convert it into a commission below
+  key?: string;
 };
 
 const vat = (number: string) => `BE${number}`;
@@ -223,6 +237,7 @@ const REQUESTS: RequestSeed[] = [
     createdAt: daysAgo(48, 13, 5),
   },
   {
+    key: 'leiezicht-congres',
     client: 'leiezicht',
     linkedBy: 'vat',
     type: 'booking',
@@ -295,6 +310,7 @@ const REQUESTS: RequestSeed[] = [
     createdAt: daysAgo(0, 7, 55),
   },
   {
+    key: 'maes-huwelijk',
     client: 'maes',
     linkedBy: 'email',
     type: 'booking',
@@ -404,6 +420,237 @@ const REQUESTS: RequestSeed[] = [
   },
 ];
 
+const LOCATIONS = [
+  {
+    key: 'laarne',
+    name: 'Kasteel van Laarne',
+    street: 'Eekhoekstraat',
+    houseNumber: '7',
+    postalCode: '9270',
+    city: 'Laarne',
+    latitude: 51.029862,
+    longitude: 3.854118,
+    notes: 'Parking achter het kasteel. Laadkade via de zij-ingang.',
+  },
+  {
+    key: 'stadhuis',
+    name: 'Stadhuis Aalst',
+    street: 'Grote Markt',
+    houseNumber: '3',
+    postalCode: '9300',
+    city: 'Aalst',
+    latitude: 50.938051,
+    longitude: 4.038912,
+    notes: 'Trouwzaal op de eerste verdieping.',
+  },
+  {
+    key: 'leiezicht',
+    name: 'Congrescentrum Leiezicht',
+    street: 'Groeningekaai',
+    houseNumber: '12',
+    postalCode: '8500',
+    city: 'Kortrijk',
+    latitude: 50.830512,
+    longitude: 3.266842,
+    notes: 'Badges ophalen aan het onthaal.',
+  },
+  {
+    key: 'volta',
+    name: 'Club Volta',
+    street: 'Overpoortstraat',
+    houseNumber: '40',
+    postalCode: '9000',
+    city: 'Gent',
+    latitude: 51.042372,
+    longitude: 3.726418,
+    notes: 'Binnen via de artiesteningang, achterkant.',
+  },
+  {
+    key: 'ladeuze',
+    name: 'Ladeuzeplein',
+    postalCode: '3000',
+    city: 'Leuven',
+    latitude: 50.878832,
+    longitude: 4.704071,
+    notes: null,
+  },
+];
+
+// A local date and time `days` from now: "2027-06-12 14:00:00"
+const at = (days: number, time: string) =>
+  `${inDays(days, time).replace('T', ' ')}:00`;
+
+type PeriodSeed = {
+  start: [number, string];
+  end: [number, string];
+  label?: string;
+  location?: string;
+  crew?: 'photographer' | 'videographer' | 'assistant';
+};
+type AssignmentSeed = {
+  title: string;
+  description?: string;
+  status: 'planned' | 'confirmed' | 'done' | 'cancelled';
+  location?: string;
+  amount?: number;
+  invoicedDaysAgo?: number;
+  periods: PeriodSeed[];
+};
+type CommissionSeed = {
+  client: string;
+  request?: string;
+  type: 'project' | 'contract';
+  title: string;
+  description?: string;
+  category: 'corporate' | 'event' | 'wedding' | 'nightlife' | 'other';
+  status: 'draft' | 'confirmed' | 'done' | 'cancelled';
+  quoteAmount?: number;
+  rateAmount?: number;
+  startsIn?: number;
+  endsIn?: number;
+  assignments: AssignmentSeed[];
+};
+
+const COMMISSIONS: CommissionSeed[] = [
+  {
+    client: 'leiezicht',
+    request: 'leiezicht-congres',
+    type: 'project',
+    title: 'Tweedaags congres Leiezicht',
+    description:
+      'Sprekers, zalen en netwerkmomenten op beide dagen. Foto’s binnen 48 uur na elke dag.',
+    category: 'event',
+    status: 'confirmed',
+    quoteAmount: 2850,
+    assignments: [
+      {
+        title: 'Congres',
+        status: 'confirmed',
+        location: 'leiezicht',
+        periods: [
+          {
+            start: [55, '08:30'],
+            end: [55, '17:30'],
+            label: 'Dag 1: keynotes en sessies',
+            crew: 'photographer',
+          },
+          {
+            start: [56, '08:30'],
+            end: [56, '16:00'],
+            label: 'Dag 2: workshops en receptie',
+            crew: 'photographer',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    client: 'maes',
+    request: 'maes-huwelijk',
+    type: 'project',
+    title: 'Huwelijk Lotte & Pieter',
+    description:
+      'Verlovingsshoot in het voorjaar, daarna de volledige trouwdag.',
+    category: 'wedding',
+    status: 'draft',
+    quoteAmount: 3200,
+    assignments: [
+      {
+        title: 'Verlovingsshoot',
+        status: 'planned',
+        location: 'laarne',
+        periods: [
+          {
+            start: [150, '16:00'],
+            end: [150, '18:00'],
+            label: 'Golden hour in de kasteeltuin',
+            crew: 'photographer',
+          },
+        ],
+      },
+      {
+        title: 'Trouwdag',
+        status: 'planned',
+        location: 'laarne',
+        periods: [
+          {
+            start: [240, '10:30'],
+            end: [240, '11:30'],
+            label: 'Burgerlijk huwelijk',
+            location: 'stadhuis',
+            crew: 'photographer',
+          },
+          {
+            start: [240, '13:00'],
+            end: [241, '00:30'],
+            label: 'Ceremonie en trouwfeest',
+            crew: 'photographer',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    client: 'volta',
+    type: 'contract',
+    title: 'Clubnachten Volta',
+    description:
+      'Maandelijkse clubnacht: sfeer, line-up en dansvloer. Selectie van 40 foto’s de dag erna.',
+    category: 'nightlife',
+    status: 'confirmed',
+    rateAmount: 350,
+    startsIn: -40,
+    endsIn: 320,
+    assignments: [
+      {
+        title: 'Clubnacht oktober',
+        status: 'done',
+        location: 'volta',
+        invoicedDaysAgo: 20,
+        periods: [
+          { start: [-25, '23:00'], end: [-24, '03:00'], crew: 'photographer' },
+        ],
+      },
+      {
+        title: 'Clubnacht november',
+        status: 'confirmed',
+        location: 'volta',
+        periods: [
+          { start: [9, '23:00'], end: [10, '03:00'], crew: 'photographer' },
+        ],
+      },
+      {
+        title: 'Clubnacht met internationale dj',
+        description: 'Langere set: aftermovie erbij.',
+        status: 'planned',
+        location: 'volta',
+        amount: 550,
+        periods: [
+          { start: [37, '22:00'], end: [38, '04:00'], crew: 'videographer' },
+        ],
+      },
+    ],
+  },
+  {
+    client: 'techwave',
+    type: 'project',
+    title: 'Lancering Techwave',
+    description:
+      'Keynote, demo’s en receptie. Offerte verstuurd, nog geen antwoord.',
+    category: 'corporate',
+    status: 'draft',
+    quoteAmount: 1450,
+    assignments: [
+      {
+        title: 'Productlancering',
+        status: 'planned',
+        location: 'ladeuze',
+        periods: [{ start: [70, '14:00'], end: [70, '22:00'] }],
+      },
+    ],
+  },
+];
+
 async function main() {
   const connection = await mysql.createConnection({ uri: url, timezone: 'Z' });
   await connection.query("SET time_zone = '+00:00'");
@@ -417,7 +664,20 @@ async function main() {
         .where(eq(user.email, adminEmail))
     : [];
 
-  // Earlier demo data out first
+  // Earlier demo data out first: commissions of demo clients (their
+  // assignments go with them), then requests, clients and locations
+  const oldClients = await db
+    .select({ id: client.id })
+    .from(client)
+    .where(like(client.notes, `${DEMO_MARK}%`));
+  if (oldClients.length) {
+    await db.delete(commission).where(
+      inArray(
+        commission.clientId,
+        oldClients.map((c) => c.id),
+      ),
+    );
+  }
   await db
     .delete(request)
     .where(
@@ -427,6 +687,21 @@ async function main() {
       ),
     );
   await db.delete(client).where(like(client.notes, `${DEMO_MARK}%`));
+  await db.delete(location).where(like(location.notes, `${DEMO_MARK}%`));
+
+  // Crew: the active team (not clients), the admin first
+  const team = await db
+    .select({ id: user.id, role: user.role })
+    .from(user)
+    .where(
+      inArray(user.role, [
+        Role.ADMINISTRATOR,
+        Role.MANAGER,
+        Role.EDITOR,
+        Role.EMPLOYEE,
+      ]),
+    );
+  team.sort((a, b) => (a.id === admin?.id ? -1 : b.id === admin?.id ? 1 : 0));
 
   const ids: Record<string, number> = {};
   for (const { key, notes, ...values } of CLIENTS) {
@@ -441,17 +716,100 @@ async function main() {
     ids[key] = id;
   }
 
-  for (const { client: key, ...values } of REQUESTS) {
-    await db.insert(request).values({
-      ...values,
-      clientId: key ? ids[key] : null,
-      linkedBy: key ? values.linkedBy : null,
-      updatedAt: values.createdAt,
-    });
+  const requestIds: Record<string, number> = {};
+  for (const { client: key, key: requestKey, ...values } of REQUESTS) {
+    const [{ id }] = await db
+      .insert(request)
+      .values({
+        ...values,
+        clientId: key ? ids[key] : null,
+        linkedBy: key ? values.linkedBy : null,
+        updatedAt: values.createdAt,
+      })
+      .$returningId();
+    if (requestKey) requestIds[requestKey] = id;
+  }
+
+  const locationIds: Record<string, number> = {};
+  for (const { key, notes, ...values } of LOCATIONS) {
+    const [{ id }] = await db
+      .insert(location)
+      .values({ ...values, notes: notes ? `${DEMO_MARK} ${notes}` : DEMO_MARK })
+      .$returningId();
+    locationIds[key] = id;
+  }
+
+  for (const seed of COMMISSIONS) {
+    const requestId = seed.request ? requestIds[seed.request] : null;
+    const [{ id: commissionId }] = await db
+      .insert(commission)
+      .values({
+        clientId: ids[seed.client],
+        requestId,
+        type: seed.type,
+        title: seed.title,
+        description: seed.description ?? null,
+        category: seed.category,
+        status: seed.status,
+        quoteAmount: seed.quoteAmount ?? null,
+        rateAmount: seed.rateAmount ?? null,
+        startsOn:
+          seed.startsIn !== undefined
+            ? inDays(seed.startsIn, '00:00').slice(0, 10)
+            : null,
+        endsOn:
+          seed.endsIn !== undefined
+            ? inDays(seed.endsIn, '00:00').slice(0, 10)
+            : null,
+        createdBy: admin?.id ?? null,
+      })
+      .$returningId();
+    if (requestId) {
+      await db
+        .update(request)
+        .set({ status: 'converted' })
+        .where(eq(request.id, requestId));
+    }
+
+    for (const a of seed.assignments) {
+      const [{ id: assignmentId }] = await db
+        .insert(assignment)
+        .values({
+          commissionId,
+          title: a.title,
+          description: a.description ?? null,
+          status: a.status,
+          locationId: a.location ? locationIds[a.location] : null,
+          amount: a.amount ?? null,
+          invoicedAt:
+            a.invoicedDaysAgo !== undefined
+              ? daysAgo(a.invoicedDaysAgo, 0)
+              : null,
+        })
+        .$returningId();
+      for (const [index, p] of a.periods.entries()) {
+        const [{ id: periodId }] = await db
+          .insert(assignmentPeriod)
+          .values({
+            assignmentId,
+            startAt: at(...p.start),
+            endAt: at(...p.end),
+            label: p.label ?? null,
+            locationId: p.location ? locationIds[p.location] : null,
+            position: index + 1,
+          })
+          .$returningId();
+        if (p.crew && team[0]) {
+          await db
+            .insert(periodCrew)
+            .values({ periodId, userId: team[0].id, role: p.crew });
+        }
+      }
+    }
   }
 
   console.log(
-    `Demo data in ${database}: ${CLIENTS.length} clients, ${REQUESTS.length} requests (${REQUESTS.filter((r) => !r.client).length} without a client)`,
+    `Demo data in ${database}: ${CLIENTS.length} clients, ${REQUESTS.length} requests (${REQUESTS.filter((r) => !r.client).length} without a client), ${LOCATIONS.length} locations, ${COMMISSIONS.length} commissions`,
   );
   await connection.end();
 }

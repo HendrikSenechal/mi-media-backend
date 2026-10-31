@@ -4,7 +4,10 @@ import {
   varchar,
   int,
   bigint,
+  date,
+  datetime,
   decimal,
+  primaryKey,
   timestamp,
   index,
   json,
@@ -212,8 +215,9 @@ export const request = mysqlTable(
     type: varchar('TYPE', { length: 10 })
       .$type<'booking' | 'question'>()
       .notNull(),
+    // converted: turned into a commission (COMMISSION.REQUEST_ID)
     status: varchar('STATUS', { length: 10 })
-      .$type<'new' | 'handled'>()
+      .$type<'new' | 'handled' | 'converted'>()
       .default('new')
       .notNull(),
     firstName: varchar('FIRST_NAME', { length: 255 }).notNull(),
@@ -252,6 +256,188 @@ export const request = mysqlTable(
     index('idx_request_vat').on(table.vatNormalized),
     index('idx_request_status').on(table.status),
   ],
+);
+
+// Venues and other places a shoot happens, picked again for later jobs
+export const location = mysqlTable(
+  'location',
+  {
+    id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+    name: varchar('NAME', { length: 255 }).notNull(),
+    street: varchar('STREET', { length: 255 }),
+    houseNumber: varchar('HOUSE_NUMBER', { length: 20 }),
+    postalCode: varchar('POSTAL_CODE', { length: 20 }),
+    city: varchar('CITY', { length: 255 }),
+    country: varchar('COUNTRY', { length: 2 }).default('BE').notNull(),
+    latitude: decimal('LATITUDE', { precision: 9, scale: 6, mode: 'number' }),
+    longitude: decimal('LONGITUDE', { precision: 9, scale: 6, mode: 'number' }),
+    // Practical notes: parking, loading dock, contact on site...
+    notes: text('NOTES'),
+    isActive: tinyint('IS_ACTIVE').default(1).notNull(),
+    createdAt: timestamp('CREATED_AT', { mode: 'string' })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp('UPDATED_AT', { mode: 'string' })
+      .defaultNow()
+      .onUpdateNow()
+      .notNull(),
+  },
+  (table) => [index('idx_location_name').on(table.name)],
+);
+
+export type CommissionType = 'project' | 'contract';
+export type CommissionStatus = 'draft' | 'confirmed' | 'done' | 'cancelled';
+export type AssignmentStatus = 'planned' | 'confirmed' | 'done' | 'cancelled';
+export type WorkCategory =
+  'corporate' | 'event' | 'wedding' | 'nightlife' | 'other';
+export type CrewRole = 'photographer' | 'videographer' | 'assistant';
+
+// A client's commission: a project (one agreed total) or a contract (a
+// rate per assignment over a period), holding one or more assignments
+export const commission = mysqlTable(
+  'commission',
+  {
+    id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+    clientId: bigint('CLIENT_ID', { mode: 'number' })
+      .notNull()
+      .references(() => client.id, {
+        onDelete: 'restrict',
+        onUpdate: 'restrict',
+      }),
+    // The website request it was made from (that request is then converted)
+    requestId: bigint('REQUEST_ID', { mode: 'number' }).references(
+      () => request.id,
+      { onDelete: 'set null', onUpdate: 'restrict' },
+    ),
+    type: varchar('TYPE', { length: 10 }).$type<CommissionType>().notNull(),
+    title: varchar('TITLE', { length: 255 }).notNull(),
+    description: text('DESCRIPTION'),
+    category: varchar('CATEGORY', { length: 20 })
+      .$type<WorkCategory>()
+      .default('other')
+      .notNull(),
+    status: varchar('STATUS', { length: 10 })
+      .$type<CommissionStatus>()
+      .default('draft')
+      .notNull(),
+    // Project: the agreed total. Contract: the price per assignment.
+    quoteAmount: decimal('QUOTE_AMOUNT', {
+      precision: 10,
+      scale: 2,
+      mode: 'number',
+    }),
+    rateAmount: decimal('RATE_AMOUNT', {
+      precision: 10,
+      scale: 2,
+      mode: 'number',
+    }),
+    // Contract: how long it runs
+    startsOn: date('STARTS_ON', { mode: 'string' }),
+    endsOn: date('ENDS_ON', { mode: 'string' }),
+    // Project: when it was invoiced (contracts invoice per assignment)
+    invoicedAt: datetime('INVOICED_AT', { mode: 'string' }),
+    isActive: tinyint('IS_ACTIVE').default(1).notNull(),
+    createdBy: bigint('CREATED_BY', { mode: 'number' }).references(
+      () => user.id,
+      { onDelete: 'set null', onUpdate: 'restrict' },
+    ),
+    createdAt: timestamp('CREATED_AT', { mode: 'string' })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp('UPDATED_AT', { mode: 'string' })
+      .defaultNow()
+      .onUpdateNow()
+      .notNull(),
+  },
+  (table) => [
+    unique('idx_commission_request').on(table.requestId),
+    index('idx_commission_client').on(table.clientId),
+  ],
+);
+
+// One shoot (or job) within a commission
+export const assignment = mysqlTable(
+  'assignment',
+  {
+    id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+    commissionId: bigint('COMMISSION_ID', { mode: 'number' })
+      .notNull()
+      .references(() => commission.id, {
+        onDelete: 'cascade',
+        onUpdate: 'restrict',
+      }),
+    title: varchar('TITLE', { length: 255 }).notNull(),
+    description: text('DESCRIPTION'),
+    status: varchar('STATUS', { length: 10 })
+      .$type<AssignmentStatus>()
+      .default('planned')
+      .notNull(),
+    locationId: bigint('LOCATION_ID', { mode: 'number' }).references(
+      () => location.id,
+      { onDelete: 'set null', onUpdate: 'restrict' },
+    ),
+    // Its own price, instead of the contract's rate
+    amount: decimal('AMOUNT', { precision: 10, scale: 2, mode: 'number' }),
+    // Contract: when this assignment was invoiced
+    invoicedAt: datetime('INVOICED_AT', { mode: 'string' }),
+    isActive: tinyint('IS_ACTIVE').default(1).notNull(),
+    createdAt: timestamp('CREATED_AT', { mode: 'string' })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp('UPDATED_AT', { mode: 'string' })
+      .defaultNow()
+      .onUpdateNow()
+      .notNull(),
+  },
+  (table) => [index('idx_assignment_commission').on(table.commissionId)],
+);
+
+// The days or periods of an assignment, in local (Belgian) time as planned
+export const assignmentPeriod = mysqlTable(
+  'assignment_period',
+  {
+    id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+    assignmentId: bigint('ASSIGNMENT_ID', { mode: 'number' })
+      .notNull()
+      .references(() => assignment.id, {
+        onDelete: 'cascade',
+        onUpdate: 'restrict',
+      }),
+    startAt: datetime('START_AT', { mode: 'string' }).notNull(),
+    endAt: datetime('END_AT', { mode: 'string' }).notNull(),
+    label: varchar('LABEL', { length: 255 }),
+    // Another place that day; otherwise the assignment's location
+    locationId: bigint('LOCATION_ID', { mode: 'number' }).references(
+      () => location.id,
+      { onDelete: 'set null', onUpdate: 'restrict' },
+    ),
+    position: int('POSITION').default(1).notNull(),
+  },
+  (table) => [
+    index('idx_period_assignment').on(table.assignmentId),
+    index('idx_period_start').on(table.startAt),
+  ],
+);
+
+// Who works on a day or period, and as what
+export const periodCrew = mysqlTable(
+  'period_crew',
+  {
+    periodId: bigint('PERIOD_ID', { mode: 'number' })
+      .notNull()
+      .references(() => assignmentPeriod.id, {
+        onDelete: 'cascade',
+        onUpdate: 'restrict',
+      }),
+    userId: bigint('USER_ID', { mode: 'number' })
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade', onUpdate: 'restrict' }),
+    role: varchar('ROLE', { length: 15 })
+      .$type<CrewRole>()
+      .default('photographer')
+      .notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.periodId, table.userId] })],
 );
 
 export const checklistItem = mysqlTable('checklist_item', {

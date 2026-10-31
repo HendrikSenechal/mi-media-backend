@@ -10,7 +10,7 @@ import {
   type DatabaseProvider,
   InjectDrizzle,
 } from '../drizzle/drizzle.provider';
-import { client, request, user } from '../drizzle/schema';
+import { client, commission, request, user } from '../drizzle/schema';
 import {
   AddressSuggestionDto,
   ClientResponseDto,
@@ -166,6 +166,16 @@ export class ClientService {
 
   async remove(id: number): Promise<void> {
     await this.getById(id);
+    const [withCommission] = await this.db
+      .select({ id: commission.id })
+      .from(commission)
+      .where(eq(commission.clientId, id))
+      .limit(1);
+    if (withCommission) {
+      throw new ConflictException(
+        'This client has commissions: delete those first or set the client inactive',
+      );
+    }
     await this.db.delete(client).where(eq(client.id, id));
   }
 

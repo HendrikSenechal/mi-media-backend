@@ -4,6 +4,7 @@ import {
   varchar,
   int,
   bigint,
+  decimal,
   timestamp,
   index,
   json,
@@ -145,6 +146,54 @@ export const aiStyle = mysqlTable(
       .notNull(),
   },
   (table) => [unique('idx_ai_style_language').on(table.language)],
+);
+
+// Clients (webapp, Klanten): companies and private persons such as wedding
+// couples. The address comes from the address lookup, which also fills in
+// the coordinates for the map.
+export const client = mysqlTable(
+  'client',
+  {
+    id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+    type: varchar('TYPE', { length: 10 })
+      .$type<'company' | 'private'>()
+      .notNull(),
+    name: varchar('NAME', { length: 255 }).notNull(),
+    // Companies: the person to mail or call
+    contactName: varchar('CONTACT_NAME', { length: 255 }),
+    email: varchar('EMAIL', { length: 255 }),
+    // International format: +3291234567
+    telephone: varchar('TELEPHONE', { length: 30 }),
+    street: varchar('STREET', { length: 255 }),
+    houseNumber: varchar('HOUSE_NUMBER', { length: 20 }),
+    postalCode: varchar('POSTAL_CODE', { length: 20 }),
+    city: varchar('CITY', { length: 255 }),
+    // ISO code: BE, NL...
+    country: varchar('COUNTRY', { length: 2 }).default('BE').notNull(),
+    latitude: decimal('LATITUDE', { precision: 9, scale: 6, mode: 'number' }),
+    longitude: decimal('LONGITUDE', { precision: 9, scale: 6, mode: 'number' }),
+    website: varchar('WEBSITE', { length: 255 }),
+    // Belgian enterprise number, 10 digits without dots (0123456789)
+    enterpriseNumber: varchar('ENTERPRISE_NUMBER', { length: 10 }),
+    notes: text('NOTES'),
+    isActive: tinyint('IS_ACTIVE').default(1).notNull(),
+    // Who added the client; empty once that account is deleted
+    createdBy: bigint('CREATED_BY', { mode: 'number' }).references(
+      () => user.id,
+      { onDelete: 'set null', onUpdate: 'restrict' },
+    ),
+    createdAt: timestamp('CREATED_AT', { mode: 'string' })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp('UPDATED_AT', { mode: 'string' })
+      .defaultNow()
+      .onUpdateNow()
+      .notNull(),
+  },
+  (table) => [
+    unique('idx_client_enterprise_number').on(table.enterpriseNumber),
+    index('idx_client_name').on(table.name),
+  ],
 );
 
 export const checklistItem = mysqlTable('checklist_item', {

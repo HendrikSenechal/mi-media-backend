@@ -1,0 +1,107 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ClientFilter, ClientService } from './client.service';
+import {
+  AddressSearchResponseDto,
+  ClientListResponseDto,
+  ClientResponseDto,
+  CreateClientRequestDto,
+  UpdateClientRequestDto,
+} from './client.dto';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { CurrentUser } from '../auth/decorators/currentUser.decorator';
+import { type Session } from '../types/auth';
+import { Role } from '../common/enums';
+
+const FILTERS: ClientFilter[] = ['active', 'inactive', 'all'];
+
+@ApiTags('Clients')
+@ApiBearerAuth()
+@Roles(Role.ADMINISTRATOR, Role.MANAGER, Role.EDITOR)
+@Controller('clients')
+export class ClientController {
+  constructor(private readonly clientService: ClientService) {}
+
+  @ApiResponse({
+    status: 200,
+    description: 'Clients by name, active ones unless asked otherwise',
+    type: ClientListResponseDto,
+  })
+  @ApiQuery({ name: 'search', required: false, example: 'janssens' })
+  @ApiQuery({ name: 'status', required: false, enum: FILTERS })
+  @Get()
+  async getAll(
+    @Query('search') search?: string,
+    @Query('status') status?: string,
+  ): Promise<ClientListResponseDto> {
+    const filter = FILTERS.includes(status as ClientFilter)
+      ? (status as ClientFilter)
+      : 'active';
+    return { items: await this.clientService.getAll(search, filter) };
+  }
+
+  // Declared before GET :id, so "address-search" isn't parsed as an id
+  @ApiResponse({
+    status: 200,
+    description: 'Address suggestions with coordinates (OpenStreetMap)',
+    type: AddressSearchResponseDto,
+  })
+  @ApiResponse({ status: 503, description: 'Address search not available' })
+  @ApiQuery({ name: 'q', example: 'Veldstraat 12 Gent' })
+  @Get('address-search')
+  async searchAddress(@Query('q') q = ''): Promise<AddressSearchResponseDto> {
+    return { items: await this.clientService.searchAddress(q) };
+  }
+
+  @ApiResponse({ status: 200, type: ClientResponseDto })
+  @ApiResponse({ status: 404, description: 'Client not found' })
+  @Get(':id')
+  getById(@Param('id', ParseIntPipe) id: number): Promise<ClientResponseDto> {
+    return this.clientService.getById(id);
+  }
+
+  @ApiResponse({ status: 201, type: ClientResponseDto })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid phone, website or enterprise number',
+  })
+  @ApiResponse({ status: 409, description: 'Enterprise number already used' })
+  @Post()
+  create(
+    @Body() dto: CreateClientRequestDto,
+    @CurrentUser() current: Session,
+  ): Promise<ClientResponseDto> {
+    return this.clientService.create(dto, current.id);
+  }
+
+  @ApiResponse({ status: 200, type: ClientResponseDto })
+  @ApiResponse({ status: 404, description: 'Client not found' })
+  @ApiResponse({ status: 409, description: 'Enterprise number already used' })
+  @Patch(':id')
+  update(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateClientRequestDto,
+  ): Promise<ClientResponseDto> {
+    return this.clientService.update(id, dto);
+  }
+
+  @ApiResponse({ status: 204, description: 'Client deleted' })
+  @ApiResponse({ status: 404, description: 'Client not found' })
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  remove(@Param('id', ParseIntPipe) id: number): Promise<void> {
+    return this.clientService.remove(id);
+  }
+}

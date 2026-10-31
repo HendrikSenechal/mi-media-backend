@@ -25,6 +25,7 @@
     "db:migrate:dev": "env-cmd -f .env.dev drizzle-kit migrate",
     "db:seed": "env-cmd tsx src/drizzle/seed.ts",
     "db:seed:dev": "env-cmd -f .env.dev tsx src/drizzle/seed.ts",
+    "db:seed:demo:dev": "env-cmd -f .env.dev tsx src/drizzle/seed-demo.ts",
     "db:import-pages": "nest build && env-cmd node dist/scripts/import-page-images.js ../mi-media-frontend/src/assets",
     "db:import-pages:dev": "nest build && env-cmd -f .env.dev node dist/scripts/import-page-images.js ../mi-media-frontend/src/assets",
     "db:variants": "nest build && env-cmd node dist/scripts/generate-variants.js",

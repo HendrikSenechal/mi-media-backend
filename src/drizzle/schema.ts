@@ -315,7 +315,7 @@ export const commission = mysqlTable(
       .$type<CommissionStatus>()
       .default('draft')
       .notNull(),
-    // Where it happens; an assignment without its own location uses this one
+    // Where it happens, for all its assignments
     locationId: bigint('LOCATION_ID', { mode: 'number' }).references(
       () => location.id,
       { onDelete: 'set null', onUpdate: 'restrict' },
@@ -361,16 +361,11 @@ export const assignment = mysqlTable(
       .$type<AssignmentType>()
       .default('photo')
       .notNull(),
-    title: varchar('TITLE', { length: 255 }).notNull(),
     description: text('DESCRIPTION'),
     status: varchar('STATUS', { length: 10 })
       .$type<AssignmentStatus>()
       .default('planned')
       .notNull(),
-    locationId: bigint('LOCATION_ID', { mode: 'number' }).references(
-      () => location.id,
-      { onDelete: 'set null', onUpdate: 'restrict' },
-    ),
     // Who does it
     employeeId: bigint('EMPLOYEE_ID', { mode: 'number' }).references(
       () => user.id,
@@ -378,7 +373,6 @@ export const assignment = mysqlTable(
     ),
     // A price for this assignment on its own (optional)
     amount: decimal('AMOUNT', { precision: 10, scale: 2, mode: 'number' }),
-    isActive: tinyint('IS_ACTIVE').default(1).notNull(),
     createdAt: timestamp('CREATED_AT', { mode: 'string' })
       .defaultNow()
       .notNull(),
@@ -406,12 +400,6 @@ export const assignmentPeriod = mysqlTable(
       }),
     startAt: datetime('START_AT', { mode: 'string' }).notNull(),
     endAt: datetime('END_AT', { mode: 'string' }).notNull(),
-    label: varchar('LABEL', { length: 255 }),
-    // Another place that day; otherwise the assignment's location
-    locationId: bigint('LOCATION_ID', { mode: 'number' }).references(
-      () => location.id,
-      { onDelete: 'set null', onUpdate: 'restrict' },
-    ),
     position: int('POSITION').default(1).notNull(),
   },
   (table) => [

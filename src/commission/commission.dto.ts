@@ -58,21 +58,6 @@ export class PeriodInputDto {
   @ApiProperty({ example: '2027-06-12T23:30' })
   @Matches(DATETIME, { message: 'endAt must look like 2027-06-12T23:30' })
   endAt: string;
-
-  @ApiProperty({ required: false, nullable: true, example: 'Dag 1: congres' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(255)
-  label?: string | null;
-
-  @ApiProperty({
-    required: false,
-    nullable: true,
-    description: "Another place that day; otherwise the assignment's",
-  })
-  @IsOptional()
-  @IsInt()
-  locationId?: number | null;
 }
 
 export class AssignmentInputDto {
@@ -80,12 +65,6 @@ export class AssignmentInputDto {
   @IsOptional()
   @IsIn(ASSIGNMENT_TYPES)
   type?: AssignmentType;
-
-  @ApiProperty({ required: false, example: 'Trouwdag' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(255)
-  title?: string;
 
   @ApiProperty({ required: false, nullable: true })
   @IsOptional()
@@ -97,11 +76,6 @@ export class AssignmentInputDto {
   @IsOptional()
   @IsIn(ASSIGNMENT_STATUSES)
   status?: AssignmentStatus;
-
-  @ApiProperty({ required: false, nullable: true })
-  @IsOptional()
-  @IsInt()
-  locationId?: number | null;
 
   @ApiProperty({
     required: false,
@@ -119,11 +93,6 @@ export class AssignmentInputDto {
   @Min(0)
   @Max(99999999)
   amount?: number | null;
-
-  @ApiProperty({ required: false })
-  @IsOptional()
-  @IsBoolean()
-  isActive?: boolean;
 
   @ApiProperty({ type: [PeriodInputDto] })
   @IsArray()
@@ -229,16 +198,6 @@ export class PeriodResponseDto {
 
   @ApiProperty({ example: '2027-06-12T23:30' })
   endAt: string;
-
-  @ApiProperty({ nullable: true, type: String })
-  label: string | null;
-
-  @ApiProperty({
-    nullable: true,
-    type: LocationResponseDto,
-    description: 'Only when it differs from the assignment',
-  })
-  location: LocationResponseDto | null;
 }
 
 export class EmployeeDto {
@@ -262,26 +221,17 @@ export class AssignmentResponseDto {
   @ApiProperty({ enum: ASSIGNMENT_TYPES })
   type: AssignmentType;
 
-  @ApiProperty()
-  title: string;
-
   @ApiProperty({ nullable: true, type: String })
   description: string | null;
 
   @ApiProperty({ enum: ASSIGNMENT_STATUSES })
   status: AssignmentStatus;
 
-  @ApiProperty({ nullable: true, type: LocationResponseDto })
-  location: LocationResponseDto | null;
-
   @ApiProperty({ nullable: true, type: EmployeeDto })
   employee: EmployeeDto | null;
 
   @ApiProperty({ nullable: true, type: Number })
   amount: number | null;
-
-  @ApiProperty()
-  isActive: boolean;
 
   @ApiProperty({ type: [PeriodResponseDto] })
   periods: PeriodResponseDto[];

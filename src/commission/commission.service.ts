@@ -289,7 +289,6 @@ export class CommissionService {
     await this.assertAssignment(dto);
     await this.db.transaction(async (tx) => {
       const changes = assignmentValues(dto);
-      if (dto.title !== undefined) changes.title = dto.title.trim();
       if (Object.keys(changes).length) {
         await tx.update(assignment).set(changes).where(eq(assignment.id, id));
       }
@@ -339,21 +338,18 @@ export class CommissionService {
     const rows = await this.db
       .select({
         assignment,
-        location,
         employeeName: user.name,
         employeeLastname: user.lastname,
       })
       .from(assignment)
-      .leftJoin(location, eq(location.id, assignment.locationId))
       .leftJoin(user, eq(user.id, assignment.employeeId))
       .where(inArray(assignment.commissionId, commissionIds))
       .orderBy(asc(assignment.id));
     if (!rows.length) return [];
 
     const periods = await this.db
-      .select({ period: assignmentPeriod, location })
+      .select()
       .from(assignmentPeriod)
-      .leftJoin(location, eq(location.id, assignmentPeriod.locationId))
       .where(
         inArray(
           assignmentPeriod.assignmentId,
@@ -362,36 +358,29 @@ export class CommissionService {
       )
       .orderBy(asc(assignmentPeriod.startAt), asc(assignmentPeriod.position));
 
-    const assignments = rows.map(
-      ({ assignment: a, location: loc, ...row }) => ({
-        id: a.id,
-        commissionId: a.commissionId,
-        type: a.type,
-        title: a.title,
-        description: a.description,
-        status: a.status,
-        location: loc ? toLocationResponse(loc) : null,
-        employee:
-          a.employeeId !== null && row.employeeName !== null
-            ? {
-                id: a.employeeId,
-                name: row.employeeName,
-                lastname: row.employeeLastname ?? '',
-              }
-            : null,
-        amount: a.amount === null ? null : Number(a.amount),
-        isActive: Boolean(a.isActive),
-        periods: periods
-          .filter((p) => p.period.assignmentId === a.id)
-          .map(({ period: p, location: ploc }) => ({
-            id: p.id,
-            startAt: fromDb(p.startAt),
-            endAt: fromDb(p.endAt),
-            label: p.label,
-            location: ploc ? toLocationResponse(ploc) : null,
-          })),
-      }),
-    );
+    const assignments = rows.map(({ assignment: a, ...row }) => ({
+      id: a.id,
+      commissionId: a.commissionId,
+      type: a.type,
+      description: a.description,
+      status: a.status,
+      employee:
+        a.employeeId !== null && row.employeeName !== null
+          ? {
+              id: a.employeeId,
+              name: row.employeeName,
+              lastname: row.employeeLastname ?? '',
+            }
+          : null,
+      amount: a.amount === null ? null : Number(a.amount),
+      periods: periods
+        .filter((p) => p.assignmentId === a.id)
+        .map((p) => ({
+          id: p.id,
+          startAt: fromDb(p.startAt),
+          endAt: fromDb(p.endAt),
+        })),
+    }));
     // Assignments in the order of their first day
     return assignments.sort((x, y) =>
       (x.periods[0]?.startAt ?? '').localeCompare(y.periods[0]?.startAt ?? ''),
@@ -430,17 +419,13 @@ export class CommissionService {
       throw new ConflictException('This request was already converted');
   }
 
-  // Periods end after they start; the locations and the employee exist
+  // Periods end after they start; the employee exists
   private async assertAssignment(input: UpdateAssignmentDto) {
-    const locationIds = new Set<number>();
-    if (input.locationId) locationIds.add(input.locationId);
     for (const period of input.periods ?? []) {
       if (period.endAt <= period.startAt) {
         throw new BadRequestException('A period must end after it starts');
       }
-      if (period.locationId) locationIds.add(period.locationId);
     }
-    if (locationIds.size) await this.assertLocations([...locationIds]);
     if (input.employeeId) {
       const [found] = await this.db
         .select({ id: user.id })
@@ -463,11 +448,7 @@ async function insertAssignment(
 ): Promise<number> {
   const [{ id }] = await tx
     .insert(assignment)
-    .values({
-      ...assignmentValues(input),
-      commissionId,
-      title: input.title?.trim() ?? '',
-    })
+    .values({ ...assignmentValues(input), commissionId })
     .$returningId();
   await insertPeriods(tx, id, input.periods);
   return id;
@@ -483,8 +464,6 @@ async function insertPeriods(
       assignmentId,
       startAt: toDb(period.startAt),
       endAt: toDb(period.endAt),
-      label: text(period.label),
-      locationId: period.locationId ?? null,
       position: index + 1,
     })),
   );
@@ -512,10 +491,8 @@ function assignmentValues(
   if (dto.description !== undefined)
     changes.description = text(dto.description);
   if (dto.status !== undefined) changes.status = dto.status;
-  if (dto.locationId !== undefined) changes.locationId = dto.locationId;
   if (dto.employeeId !== undefined) changes.employeeId = dto.employeeId;
   if (dto.amount !== undefined) changes.amount = dto.amount;
-  if (dto.isActive !== undefined) changes.isActive = dto.isActive ? 1 : 0;
   return changes;
 }
 

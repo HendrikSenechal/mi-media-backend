@@ -127,6 +127,13 @@
       "when": 1793559114423,
       "tag": "0017_pink_johnny_blaze",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "5",
+      "when": 1793559776954,
+      "tag": "0018_stale_roland_deschain",
+      "breakpoints": true
     }
   ]
 }

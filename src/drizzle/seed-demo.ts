@@ -482,15 +482,11 @@ const at = (days: number, time: string) =>
 type PeriodSeed = {
   start: [number, string];
   end: [number, string];
-  label?: string;
-  location?: string;
 };
 type AssignmentSeed = {
   type: 'photo' | 'video' | 'clips';
-  title: string;
   description?: string;
   status: 'planned' | 'confirmed' | 'done' | 'cancelled';
-  location?: string;
   // Done by the team's first member (the admin), or nobody yet
   staffed?: boolean;
   amount?: number;
@@ -499,6 +495,7 @@ type AssignmentSeed = {
 type CommissionSeed = {
   client: string;
   request?: string;
+  location?: string;
   title: string;
   description?: string;
   category: 'corporate' | 'event' | 'wedding' | 'nightlife' | 'other';
@@ -510,6 +507,7 @@ type CommissionSeed = {
 const COMMISSIONS: CommissionSeed[] = [
   {
     client: 'leiezicht',
+    location: 'leiezicht',
     request: 'leiezicht-congres',
     title: 'Tweedaags congres Leiezicht',
     description:
@@ -520,35 +518,31 @@ const COMMISSIONS: CommissionSeed[] = [
     assignments: [
       {
         type: 'photo',
-        title: 'Foto’s congres',
+        description: 'Foto’s congres',
         status: 'confirmed',
-        location: 'leiezicht',
         staffed: true,
         periods: [
           {
             start: [55, '08:30'],
             end: [55, '17:30'],
-            label: 'Dag 1: keynotes en sessies',
           },
           {
             start: [56, '08:30'],
             end: [56, '16:00'],
-            label: 'Dag 2: workshops en receptie',
           },
         ],
       },
       {
         type: 'video',
-        title: 'Aftermovie',
         description: 'Twee minuten, met interviews van drie sprekers.',
         status: 'planned',
-        location: 'leiezicht',
         periods: [{ start: [55, '08:30'], end: [55, '17:30'] }],
       },
     ],
   },
   {
     client: 'maes',
+    location: 'laarne',
     request: 'maes-huwelijk',
     title: 'Huwelijk Lotte & Pieter',
     description:
@@ -559,50 +553,43 @@ const COMMISSIONS: CommissionSeed[] = [
     assignments: [
       {
         type: 'photo',
-        title: 'Verlovingsshoot',
+        description: 'Verlovingsshoot',
         status: 'planned',
-        location: 'laarne',
         staffed: true,
         periods: [
           {
             start: [150, '16:00'],
             end: [150, '18:00'],
-            label: 'Golden hour in de kasteeltuin',
           },
         ],
       },
       {
         type: 'photo',
-        title: 'Trouwdag',
+        description: 'Trouwdag',
         status: 'planned',
-        location: 'laarne',
         staffed: true,
         periods: [
           {
             start: [240, '10:30'],
             end: [240, '11:30'],
-            label: 'Burgerlijk huwelijk',
-            location: 'stadhuis',
           },
           {
             start: [240, '13:00'],
             end: [241, '00:30'],
-            label: 'Ceremonie en trouwfeest',
           },
         ],
       },
       {
         type: 'clips',
-        title: 'Clips voor sociale media',
         description: 'Drie korte verticale clips van de trouwdag.',
         status: 'planned',
-        location: 'laarne',
         periods: [{ start: [240, '13:00'], end: [240, '19:00'] }],
       },
     ],
   },
   {
     client: 'volta',
+    location: 'volta',
     title: 'Clubnachten Volta',
     description:
       'Maandelijkse clubnacht: sfeer, line-up en dansvloer. Selectie van 40 foto’s de dag erna.',
@@ -611,28 +598,24 @@ const COMMISSIONS: CommissionSeed[] = [
     assignments: [
       {
         type: 'photo',
-        title: 'Clubnacht oktober',
+        description: 'Clubnacht oktober',
         status: 'done',
-        location: 'volta',
         staffed: true,
         amount: 350,
         periods: [{ start: [-25, '23:00'], end: [-24, '03:00'] }],
       },
       {
         type: 'photo',
-        title: 'Clubnacht november',
+        description: 'Clubnacht november',
         status: 'confirmed',
-        location: 'volta',
         staffed: true,
         amount: 350,
         periods: [{ start: [9, '23:00'], end: [10, '03:00'] }],
       },
       {
         type: 'video',
-        title: 'Clubnacht met internationale dj',
         description: 'Langere set: aftermovie erbij.',
         status: 'planned',
-        location: 'volta',
         amount: 550,
         periods: [{ start: [37, '22:00'], end: [38, '04:00'] }],
       },
@@ -640,6 +623,7 @@ const COMMISSIONS: CommissionSeed[] = [
   },
   {
     client: 'techwave',
+    location: 'ladeuze',
     title: 'Lancering Techwave',
     description:
       'Keynote, demo’s en receptie. Offerte verstuurd, nog geen antwoord.',
@@ -649,9 +633,8 @@ const COMMISSIONS: CommissionSeed[] = [
     assignments: [
       {
         type: 'photo',
-        title: 'Productlancering',
+        description: 'Productlancering',
         status: 'planned',
-        location: 'ladeuze',
         periods: [{ start: [70, '14:00'], end: [70, '22:00'] }],
       },
     ],
@@ -758,6 +741,7 @@ async function main() {
         category: seed.category,
         status: seed.status,
         quoteAmount: seed.quoteAmount ?? null,
+        locationId: seed.location ? locationIds[seed.location] : null,
         createdBy: admin?.id ?? null,
       })
       .$returningId();
@@ -774,10 +758,8 @@ async function main() {
         .values({
           commissionId,
           type: a.type,
-          title: a.title,
           description: a.description ?? null,
           status: a.status,
-          locationId: a.location ? locationIds[a.location] : null,
           employeeId: a.staffed ? (team[0]?.id ?? null) : null,
           amount: a.amount ?? null,
         })
@@ -787,8 +769,6 @@ async function main() {
           assignmentId,
           startAt: at(...p.start),
           endAt: at(...p.end),
-          label: p.label ?? null,
-          locationId: p.location ? locationIds[p.location] : null,
           position: index + 1,
         })),
       );

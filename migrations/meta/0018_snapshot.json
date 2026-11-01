@@ -1,0 +1,1472 @@
+{
+  "version": "5",
+  "dialect": "mysql",
+  "id": "6b4a2d31-96a8-4bf7-8453-54f12ee3b51e",
+  "prevId": "57cdb462-1a16-46e7-8d70-c491baff294e",
+  "tables": {
+    "ai_style": {
+      "name": "ai_style",
+      "columns": {
+        "ID": {
+          "name": "ID",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "LANGUAGE": {
+          "name": "LANGUAGE",
+          "type": "varchar(2)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "NOTES": {
+          "name": "NOTES",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "EXAMPLES": {
+          "name": "EXAMPLES",
+          "type": "json",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "UPDATED_AT": {
+          "name": "UPDATED_AT",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "onUpdate": true,
+          "default": "(now())"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "ai_style_ID": {
+          "name": "ai_style_ID",
+          "columns": [
+            "ID"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "idx_ai_style_language": {
+          "name": "idx_ai_style_language",
+          "columns": [
+            "LANGUAGE"
+          ]
+        }
+      },
+      "checkConstraint": {}
+    },
+    "assignment": {
+      "name": "assignment",
+      "columns": {
+        "ID": {
+          "name": "ID",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "COMMISSION_ID": {
+          "name": "COMMISSION_ID",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "TYPE": {
+          "name": "TYPE",
+          "type": "varchar(10)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'photo'"
+        },
+        "DESCRIPTION": {
+          "name": "DESCRIPTION",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "STATUS": {
+          "name": "STATUS",
+          "type": "varchar(10)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'planned'"
+        },
+        "EMPLOYEE_ID": {
+          "name": "EMPLOYEE_ID",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "AMOUNT": {
+          "name": "AMOUNT",
+          "type": "decimal(10,2)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "CREATED_AT": {
+          "name": "CREATED_AT",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(now())"
+        },
+        "UPDATED_AT": {
+          "name": "UPDATED_AT",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "onUpdate": true,
+          "default": "(now())"
+        }
+      },
+      "indexes": {
+        "idx_assignment_commission": {
+          "name": "idx_assignment_commission",
+          "columns": [
+            "COMMISSION_ID"
+          ],
+          "isUnique": false
+        },
+        "idx_assignment_employee": {
+          "name": "idx_assignment_employee",
+          "columns": [
+            "EMPLOYEE_ID"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "assignment_COMMISSION_ID_commission_ID_fk": {
+          "name": "assignment_COMMISSION_ID_commission_ID_fk",
+          "tableFrom": "assignment",
+          "tableTo": "commission",
+          "columnsFrom": [
+            "COMMISSION_ID"
+          ],
+          "columnsTo": [
+            "ID"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "restrict"
+        },
+        "assignment_EMPLOYEE_ID_user_ID_fk": {
+          "name": "assignment_EMPLOYEE_ID_user_ID_fk",
+          "tableFrom": "assignment",
+          "tableTo": "user",
+          "columnsFrom": [
+            "EMPLOYEE_ID"
+          ],
+          "columnsTo": [
+            "ID"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {
+        "assignment_ID": {
+          "name": "assignment_ID",
+          "columns": [
+            "ID"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {}
+    },
+    "assignment_period": {
+      "name": "assignment_period",
+      "columns": {
+        "ID": {
+          "name": "ID",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "ASSIGNMENT_ID": {
+          "name": "ASSIGNMENT_ID",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "START_AT": {
+          "name": "START_AT",
+          "type": "datetime",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "END_AT": {
+          "name": "END_AT",
+          "type": "datetime",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "POSITION": {
+          "name": "POSITION",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 1
+        }
+      },
+      "indexes": {
+        "idx_period_assignment": {
+          "name": "idx_period_assignment",
+          "columns": [
+            "ASSIGNMENT_ID"
+          ],
+          "isUnique": false
+        },
+        "idx_period_start": {
+          "name": "idx_period_start",
+          "columns": [
+            "START_AT"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "assignment_period_ASSIGNMENT_ID_assignment_ID_fk": {
+          "name": "assignment_period_ASSIGNMENT_ID_assignment_ID_fk",
+          "tableFrom": "assignment_period",
+          "tableTo": "assignment",
+          "columnsFrom": [
+            "ASSIGNMENT_ID"
+          ],
+          "columnsTo": [
+            "ID"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {
+        "assignment_period_ID": {
+          "name": "assignment_period_ID",
+          "columns": [
+            "ID"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {}
+    },
+    "checklist_item": {
+      "name": "checklist_item",
+      "columns": {
+        "ID": {
+          "name": "ID",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "NAME": {
+          "name": "NAME",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "CHECKED": {
+          "name": "CHECKED",
+          "type": "tinyint",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "CREATED_AT": {
+          "name": "CREATED_AT",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(now())"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "checklist_item_ID": {
+          "name": "checklist_item_ID",
+          "columns": [
+            "ID"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {}
+    },
+    "client": {
+      "name": "client",
+      "columns": {
+        "ID": {
+          "name": "ID",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "TYPE": {
+          "name": "TYPE",
+          "type": "varchar(10)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "NAME": {
+          "name": "NAME",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "CONTACT_NAME": {
+          "name": "CONTACT_NAME",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "EMAIL": {
+          "name": "EMAIL",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "TELEPHONE": {
+          "name": "TELEPHONE",
+          "type": "varchar(30)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "STREET": {
+          "name": "STREET",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "HOUSE_NUMBER": {
+          "name": "HOUSE_NUMBER",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "POSTAL_CODE": {
+          "name": "POSTAL_CODE",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "CITY": {
+          "name": "CITY",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "COUNTRY": {
+          "name": "COUNTRY",
+          "type": "varchar(2)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'BE'"
+        },
+        "LATITUDE": {
+          "name": "LATITUDE",
+          "type": "decimal(9,6)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "LONGITUDE": {
+          "name": "LONGITUDE",
+          "type": "decimal(9,6)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "WEBSITE": {
+          "name": "WEBSITE",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "ENTERPRISE_NUMBER": {
+          "name": "ENTERPRISE_NUMBER",
+          "type": "varchar(10)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "NOTES": {
+          "name": "NOTES",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "IS_ACTIVE": {
+          "name": "IS_ACTIVE",
+          "type": "tinyint",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 1
+        },
+        "CREATED_BY": {
+          "name": "CREATED_BY",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "CREATED_AT": {
+          "name": "CREATED_AT",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(now())"
+        },
+        "UPDATED_AT": {
+          "name": "UPDATED_AT",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "onUpdate": true,
+          "default": "(now())"
+        }
+      },
+      "indexes": {
+        "idx_client_name": {
+          "name": "idx_client_name",
+          "columns": [
+            "NAME"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "client_CREATED_BY_user_ID_fk": {
+          "name": "client_CREATED_BY_user_ID_fk",
+          "tableFrom": "client",
+          "tableTo": "user",
+          "columnsFrom": [
+            "CREATED_BY"
+          ],
+          "columnsTo": [
+            "ID"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {
+        "client_ID": {
+          "name": "client_ID",
+          "columns": [
+            "ID"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "idx_client_enterprise_number": {
+          "name": "idx_client_enterprise_number",
+          "columns": [
+            "ENTERPRISE_NUMBER"
+          ]
+        }
+      },
+      "checkConstraint": {}
+    },
+    "commission": {
+      "name": "commission",
+      "columns": {
+        "ID": {
+          "name": "ID",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "CLIENT_ID": {
+          "name": "CLIENT_ID",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "REQUEST_ID": {
+          "name": "REQUEST_ID",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "TITLE": {
+          "name": "TITLE",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "DESCRIPTION": {
+          "name": "DESCRIPTION",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "CATEGORY": {
+          "name": "CATEGORY",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'other'"
+        },
+        "STATUS": {
+          "name": "STATUS",
+          "type": "varchar(10)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'draft'"
+        },
+        "LOCATION_ID": {
+          "name": "LOCATION_ID",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "QUOTE_AMOUNT": {
+          "name": "QUOTE_AMOUNT",
+          "type": "decimal(10,2)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "INVOICED_AT": {
+          "name": "INVOICED_AT",
+          "type": "datetime",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "CREATED_BY": {
+          "name": "CREATED_BY",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "CREATED_AT": {
+          "name": "CREATED_AT",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(now())"
+        },
+        "UPDATED_AT": {
+          "name": "UPDATED_AT",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "onUpdate": true,
+          "default": "(now())"
+        }
+      },
+      "indexes": {
+        "idx_commission_client": {
+          "name": "idx_commission_client",
+          "columns": [
+            "CLIENT_ID"
+          ],
+          "isUnique": false
+        },
+        "idx_commission_location": {
+          "name": "idx_commission_location",
+          "columns": [
+            "LOCATION_ID"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "commission_CLIENT_ID_client_ID_fk": {
+          "name": "commission_CLIENT_ID_client_ID_fk",
+          "tableFrom": "commission",
+          "tableTo": "client",
+          "columnsFrom": [
+            "CLIENT_ID"
+          ],
+          "columnsTo": [
+            "ID"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "restrict"
+        },
+        "commission_REQUEST_ID_request_ID_fk": {
+          "name": "commission_REQUEST_ID_request_ID_fk",
+          "tableFrom": "commission",
+          "tableTo": "request",
+          "columnsFrom": [
+            "REQUEST_ID"
+          ],
+          "columnsTo": [
+            "ID"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "restrict"
+        },
+        "commission_LOCATION_ID_location_ID_fk": {
+          "name": "commission_LOCATION_ID_location_ID_fk",
+          "tableFrom": "commission",
+          "tableTo": "location",
+          "columnsFrom": [
+            "LOCATION_ID"
+          ],
+          "columnsTo": [
+            "ID"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "restrict"
+        },
+        "commission_CREATED_BY_user_ID_fk": {
+          "name": "commission_CREATED_BY_user_ID_fk",
+          "tableFrom": "commission",
+          "tableTo": "user",
+          "columnsFrom": [
+            "CREATED_BY"
+          ],
+          "columnsTo": [
+            "ID"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {
+        "commission_ID": {
+          "name": "commission_ID",
+          "columns": [
+            "ID"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "idx_commission_request": {
+          "name": "idx_commission_request",
+          "columns": [
+            "REQUEST_ID"
+          ]
+        }
+      },
+      "checkConstraint": {}
+    },
+    "location": {
+      "name": "location",
+      "columns": {
+        "ID": {
+          "name": "ID",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "NAME": {
+          "name": "NAME",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "STREET": {
+          "name": "STREET",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "HOUSE_NUMBER": {
+          "name": "HOUSE_NUMBER",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "POSTAL_CODE": {
+          "name": "POSTAL_CODE",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "CITY": {
+          "name": "CITY",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "COUNTRY": {
+          "name": "COUNTRY",
+          "type": "varchar(2)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'BE'"
+        },
+        "LATITUDE": {
+          "name": "LATITUDE",
+          "type": "decimal(9,6)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "LONGITUDE": {
+          "name": "LONGITUDE",
+          "type": "decimal(9,6)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "NOTES": {
+          "name": "NOTES",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "IS_ACTIVE": {
+          "name": "IS_ACTIVE",
+          "type": "tinyint",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 1
+        },
+        "CREATED_AT": {
+          "name": "CREATED_AT",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(now())"
+        },
+        "UPDATED_AT": {
+          "name": "UPDATED_AT",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "onUpdate": true,
+          "default": "(now())"
+        }
+      },
+      "indexes": {
+        "idx_location_name": {
+          "name": "idx_location_name",
+          "columns": [
+            "NAME"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "location_ID": {
+          "name": "location_ID",
+          "columns": [
+            "ID"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {}
+    },
+    "media": {
+      "name": "media",
+      "columns": {
+        "ID": {
+          "name": "ID",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "STORAGE_KEY": {
+          "name": "STORAGE_KEY",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "ORIGINAL_NAME": {
+          "name": "ORIGINAL_NAME",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "CONTENT_TYPE": {
+          "name": "CONTENT_TYPE",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "SIZE_BYTES": {
+          "name": "SIZE_BYTES",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "ALT": {
+          "name": "ALT",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "ALT_EN": {
+          "name": "ALT_EN",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "WIDTH": {
+          "name": "WIDTH",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "HEIGHT": {
+          "name": "HEIGHT",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "VARIANTS": {
+          "name": "VARIANTS",
+          "type": "json",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "CATEGORY": {
+          "name": "CATEGORY",
+          "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "CREATED_AT": {
+          "name": "CREATED_AT",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(now())"
+        }
+      },
+      "indexes": {
+        "idx_media_category": {
+          "name": "idx_media_category",
+          "columns": [
+            "CATEGORY"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "media_ID": {
+          "name": "media_ID",
+          "columns": [
+            "ID"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "media_STORAGE_KEY_unique": {
+          "name": "media_STORAGE_KEY_unique",
+          "columns": [
+            "STORAGE_KEY"
+          ]
+        }
+      },
+      "checkConstraint": {}
+    },
+    "page_image": {
+      "name": "page_image",
+      "columns": {
+        "ID": {
+          "name": "ID",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "PAGE": {
+          "name": "PAGE",
+          "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "SECTION": {
+          "name": "SECTION",
+          "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "POSITION": {
+          "name": "POSITION",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "MEDIA_ID": {
+          "name": "MEDIA_ID",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "page_image_MEDIA_ID_media_ID_fk": {
+          "name": "page_image_MEDIA_ID_media_ID_fk",
+          "tableFrom": "page_image",
+          "tableTo": "media",
+          "columnsFrom": [
+            "MEDIA_ID"
+          ],
+          "columnsTo": [
+            "ID"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {
+        "page_image_ID": {
+          "name": "page_image_ID",
+          "columns": [
+            "ID"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "idx_page_image_slot": {
+          "name": "idx_page_image_slot",
+          "columns": [
+            "PAGE",
+            "SECTION",
+            "POSITION"
+          ]
+        },
+        "idx_page_image_media": {
+          "name": "idx_page_image_media",
+          "columns": [
+            "MEDIA_ID"
+          ]
+        }
+      },
+      "checkConstraint": {}
+    },
+    "page_list": {
+      "name": "page_list",
+      "columns": {
+        "ID": {
+          "name": "ID",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "PAGE": {
+          "name": "PAGE",
+          "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "LIST_KEY": {
+          "name": "LIST_KEY",
+          "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "ITEMS": {
+          "name": "ITEMS",
+          "type": "json",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "UPDATED_AT": {
+          "name": "UPDATED_AT",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "onUpdate": true,
+          "default": "(now())"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "page_list_ID": {
+          "name": "page_list_ID",
+          "columns": [
+            "ID"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "idx_page_list_key": {
+          "name": "idx_page_list_key",
+          "columns": [
+            "PAGE",
+            "LIST_KEY"
+          ]
+        }
+      },
+      "checkConstraint": {}
+    },
+    "page_text": {
+      "name": "page_text",
+      "columns": {
+        "ID": {
+          "name": "ID",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "PAGE": {
+          "name": "PAGE",
+          "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "TEXT_KEY": {
+          "name": "TEXT_KEY",
+          "type": "varchar(150)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "LANG": {
+          "name": "LANG",
+          "type": "varchar(5)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "VALUE": {
+          "name": "VALUE",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "UPDATED_AT": {
+          "name": "UPDATED_AT",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "onUpdate": true,
+          "default": "(now())"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "page_text_ID": {
+          "name": "page_text_ID",
+          "columns": [
+            "ID"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "idx_page_text_key_lang": {
+          "name": "idx_page_text_key_lang",
+          "columns": [
+            "TEXT_KEY",
+            "LANG"
+          ]
+        }
+      },
+      "checkConstraint": {}
+    },
+    "request": {
+      "name": "request",
+      "columns": {
+        "ID": {
+          "name": "ID",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "TYPE": {
+          "name": "TYPE",
+          "type": "varchar(10)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "STATUS": {
+          "name": "STATUS",
+          "type": "varchar(10)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'new'"
+        },
+        "FIRST_NAME": {
+          "name": "FIRST_NAME",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "SURNAME": {
+          "name": "SURNAME",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "EMAIL": {
+          "name": "EMAIL",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "PHONE": {
+          "name": "PHONE",
+          "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "MESSAGE": {
+          "name": "MESSAGE",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "COMPANY_NAME": {
+          "name": "COMPANY_NAME",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "VAT_NUMBER": {
+          "name": "VAT_NUMBER",
+          "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "VAT_NORMALIZED": {
+          "name": "VAT_NORMALIZED",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "BILLING_ADDRESS": {
+          "name": "BILLING_ADDRESS",
+          "type": "varchar(500)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "LOCATION": {
+          "name": "LOCATION",
+          "type": "varchar(500)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "EVENT_DAYS": {
+          "name": "EVENT_DAYS",
+          "type": "json",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "PAGE": {
+          "name": "PAGE",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "LANGUAGE": {
+          "name": "LANGUAGE",
+          "type": "varchar(2)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "CLIENT_ID": {
+          "name": "CLIENT_ID",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "LINKED_BY": {
+          "name": "LINKED_BY",
+          "type": "varchar(10)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "CREATED_AT": {
+          "name": "CREATED_AT",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(now())"
+        },
+        "UPDATED_AT": {
+          "name": "UPDATED_AT",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "onUpdate": true,
+          "default": "(now())"
+        }
+      },
+      "indexes": {
+        "idx_request_client": {
+          "name": "idx_request_client",
+          "columns": [
+            "CLIENT_ID"
+          ],
+          "isUnique": false
+        },
+        "idx_request_vat": {
+          "name": "idx_request_vat",
+          "columns": [
+            "VAT_NORMALIZED"
+          ],
+          "isUnique": false
+        },
+        "idx_request_status": {
+          "name": "idx_request_status",
+          "columns": [
+            "STATUS"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "request_CLIENT_ID_client_ID_fk": {
+          "name": "request_CLIENT_ID_client_ID_fk",
+          "tableFrom": "request",
+          "tableTo": "client",
+          "columnsFrom": [
+            "CLIENT_ID"
+          ],
+          "columnsTo": [
+            "ID"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {
+        "request_ID": {
+          "name": "request_ID",
+          "columns": [
+            "ID"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {}
+    },
+    "user": {
+      "name": "user",
+      "columns": {
+        "ID": {
+          "name": "ID",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "ACTIVE": {
+          "name": "ACTIVE",
+          "type": "tinyint",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 1
+        },
+        "EMAIL": {
+          "name": "EMAIL",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "NAME": {
+          "name": "NAME",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "LASTNAME": {
+          "name": "LASTNAME",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "PASSWORD": {
+          "name": "PASSWORD",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "ROLE": {
+          "name": "ROLE",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "THEME": {
+          "name": "THEME",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'mimedia'"
+        },
+        "COLOR_MODE": {
+          "name": "COLOR_MODE",
+          "type": "varchar(10)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'light'"
+        },
+        "AVATAR_MEDIA_ID": {
+          "name": "AVATAR_MEDIA_ID",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "user_AVATAR_MEDIA_ID_media_ID_fk": {
+          "name": "user_AVATAR_MEDIA_ID_media_ID_fk",
+          "tableFrom": "user",
+          "tableTo": "media",
+          "columnsFrom": [
+            "AVATAR_MEDIA_ID"
+          ],
+          "columnsTo": [
+            "ID"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {
+        "user_ID": {
+          "name": "user_ID",
+          "columns": [
+            "ID"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "idx_user_email_unique": {
+          "name": "idx_user_email_unique",
+          "columns": [
+            "EMAIL"
+          ]
+        }
+      },
+      "checkConstraint": {}
+    }
+  },
+  "views": {},
+  "_meta": {
+    "schemas": {},
+    "tables": {},
+    "columns": {}
+  },
+  "internal": {
+    "tables": {},
+    "indexes": {}
+  }
+}

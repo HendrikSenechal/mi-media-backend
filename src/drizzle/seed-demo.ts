@@ -485,6 +485,7 @@ type PeriodSeed = {
 };
 type AssignmentSeed = {
   type: 'photo' | 'video' | 'clips';
+  title: string;
   description?: string;
   status: 'planned' | 'confirmed' | 'done' | 'cancelled';
   // Done by the team's first member (the admin), or nobody yet
@@ -500,7 +501,6 @@ type CommissionSeed = {
   description?: string;
   category: 'corporate' | 'event' | 'wedding' | 'nightlife' | 'other';
   status: 'draft' | 'confirmed' | 'done' | 'cancelled';
-  quoteAmount?: number;
   assignments: AssignmentSeed[];
 };
 
@@ -514,13 +514,13 @@ const COMMISSIONS: CommissionSeed[] = [
       'Sprekers, zalen en netwerkmomenten op beide dagen. Foto’s binnen 48 uur na elke dag.',
     category: 'event',
     status: 'confirmed',
-    quoteAmount: 2850,
     assignments: [
       {
         type: 'photo',
-        description: 'Foto’s congres',
+        title: 'Foto’s congres',
         status: 'confirmed',
         staffed: true,
+        amount: 1950,
         periods: [
           {
             start: [55, '08:30'],
@@ -534,8 +534,10 @@ const COMMISSIONS: CommissionSeed[] = [
       },
       {
         type: 'video',
+        title: 'Aftermovie',
         description: 'Twee minuten, met interviews van drie sprekers.',
         status: 'planned',
+        amount: 900,
         periods: [{ start: [55, '08:30'], end: [55, '17:30'] }],
       },
     ],
@@ -549,13 +551,13 @@ const COMMISSIONS: CommissionSeed[] = [
       'Verlovingsshoot in het voorjaar, daarna de volledige trouwdag.',
     category: 'wedding',
     status: 'draft',
-    quoteAmount: 3200,
     assignments: [
       {
         type: 'photo',
-        description: 'Verlovingsshoot',
+        title: 'Verlovingsshoot',
         status: 'planned',
         staffed: true,
+        amount: 450,
         periods: [
           {
             start: [150, '16:00'],
@@ -565,9 +567,10 @@ const COMMISSIONS: CommissionSeed[] = [
       },
       {
         type: 'photo',
-        description: 'Trouwdag',
+        title: 'Trouwdag',
         status: 'planned',
         staffed: true,
+        amount: 2200,
         periods: [
           {
             start: [240, '10:30'],
@@ -581,8 +584,10 @@ const COMMISSIONS: CommissionSeed[] = [
       },
       {
         type: 'clips',
+        title: 'Clips voor sociale media',
         description: 'Drie korte verticale clips van de trouwdag.',
         status: 'planned',
+        amount: 550,
         periods: [{ start: [240, '13:00'], end: [240, '19:00'] }],
       },
     ],
@@ -598,7 +603,7 @@ const COMMISSIONS: CommissionSeed[] = [
     assignments: [
       {
         type: 'photo',
-        description: 'Clubnacht oktober',
+        title: 'Clubnacht oktober',
         status: 'done',
         staffed: true,
         amount: 350,
@@ -606,7 +611,7 @@ const COMMISSIONS: CommissionSeed[] = [
       },
       {
         type: 'photo',
-        description: 'Clubnacht november',
+        title: 'Clubnacht november',
         status: 'confirmed',
         staffed: true,
         amount: 350,
@@ -614,6 +619,7 @@ const COMMISSIONS: CommissionSeed[] = [
       },
       {
         type: 'video',
+        title: 'Clubnacht met internationale dj',
         description: 'Langere set: aftermovie erbij.',
         status: 'planned',
         amount: 550,
@@ -629,12 +635,12 @@ const COMMISSIONS: CommissionSeed[] = [
       'Keynote, demo’s en receptie. Offerte verstuurd, nog geen antwoord.',
     category: 'corporate',
     status: 'draft',
-    quoteAmount: 1450,
     assignments: [
       {
         type: 'photo',
-        description: 'Productlancering',
+        title: 'Productlancering',
         status: 'planned',
+        amount: 1450,
         periods: [{ start: [70, '14:00'], end: [70, '22:00'] }],
       },
     ],
@@ -740,7 +746,6 @@ async function main() {
         description: seed.description ?? null,
         category: seed.category,
         status: seed.status,
-        quoteAmount: seed.quoteAmount ?? null,
         locationId: seed.location ? locationIds[seed.location] : null,
         createdBy: admin?.id ?? null,
       })
@@ -758,6 +763,7 @@ async function main() {
         .values({
           commissionId,
           type: a.type,
+          title: a.title,
           description: a.description ?? null,
           status: a.status,
           employeeId: a.staffed ? (team[0]?.id ?? null) : null,

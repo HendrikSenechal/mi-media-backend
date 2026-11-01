@@ -134,6 +134,13 @@
       "when": 1793559776954,
       "tag": "0018_stale_roland_deschain",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "5",
+      "when": 1793560643319,
+      "tag": "0019_empty_shape",
+      "breakpoints": true
     }
   ]
 }

@@ -320,12 +320,6 @@ export const commission = mysqlTable(
       () => location.id,
       { onDelete: 'set null', onUpdate: 'restrict' },
     ),
-    // The quoted total
-    quoteAmount: decimal('QUOTE_AMOUNT', {
-      precision: 10,
-      scale: 2,
-      mode: 'number',
-    }),
     invoicedAt: datetime('INVOICED_AT', { mode: 'string' }),
     createdBy: bigint('CREATED_BY', { mode: 'number' }).references(
       () => user.id,
@@ -361,6 +355,7 @@ export const assignment = mysqlTable(
       .$type<AssignmentType>()
       .default('photo')
       .notNull(),
+    title: varchar('TITLE', { length: 255 }).notNull(),
     description: text('DESCRIPTION'),
     status: varchar('STATUS', { length: 10 })
       .$type<AssignmentStatus>()

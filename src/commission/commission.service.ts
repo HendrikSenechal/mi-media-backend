@@ -15,6 +15,7 @@ import {
   max,
   min,
   or,
+  sum,
   type SQL,
 } from 'drizzle-orm';
 import {
@@ -117,6 +118,7 @@ export class CommissionService {
             commissionId: assignment.commissionId,
             type: assignment.type,
             n: count(),
+            total: sum(assignment.amount),
           })
           .from(assignment)
           .where(inArray(assignment.commissionId, ids))
@@ -126,6 +128,10 @@ export class CommissionService {
       counts
         .filter((c) => c.commissionId === id)
         .reduce((sum, c) => sum + Number(c.n), 0);
+    const totalOf = (id: number) =>
+      counts
+        .filter((c) => c.commissionId === id)
+        .reduce((total, c) => total + Number(c.total ?? 0), 0);
     const typesOf = (id: number) =>
       sortTypes(counts.filter((c) => c.commissionId === id).map((c) => c.type));
 
@@ -133,6 +139,7 @@ export class CommissionService {
       toSummary(row.commission, row.clientName, {
         assignmentCount: countOf(row.commission.id),
         assignmentTypes: typesOf(row.commission.id),
+        totalAmount: totalOf(row.commission.id),
         firstStart: row.firstStart ? fromDb(String(row.firstStart)) : null,
         lastEnd: row.lastEnd ? fromDb(String(row.lastEnd)) : null,
       }),
@@ -163,6 +170,10 @@ export class CommissionService {
       ...toSummary(c, row.clientName, {
         assignmentCount: assignments.length,
         assignmentTypes: sortTypes(assignments.map((a) => a.type)),
+        totalAmount: assignments.reduce(
+          (total, a) => total + (a.amount ?? 0),
+          0,
+        ),
         firstStart: periods.length
           ? periods.map((p) => p.startAt).sort()[0]
           : null,
@@ -289,6 +300,7 @@ export class CommissionService {
     await this.assertAssignment(dto);
     await this.db.transaction(async (tx) => {
       const changes = assignmentValues(dto);
+      if (dto.title !== undefined) changes.title = dto.title.trim();
       if (Object.keys(changes).length) {
         await tx.update(assignment).set(changes).where(eq(assignment.id, id));
       }
@@ -362,6 +374,7 @@ export class CommissionService {
       id: a.id,
       commissionId: a.commissionId,
       type: a.type,
+      title: a.title,
       description: a.description,
       status: a.status,
       employee:
@@ -448,7 +461,11 @@ async function insertAssignment(
 ): Promise<number> {
   const [{ id }] = await tx
     .insert(assignment)
-    .values({ ...assignmentValues(input), commissionId })
+    .values({
+      ...assignmentValues(input),
+      commissionId,
+      title: input.title.trim(),
+    })
     .$returningId();
   await insertPeriods(tx, id, input.periods);
   return id;
@@ -478,7 +495,6 @@ function commissionValues(
   if (dto.category !== undefined) changes.category = dto.category;
   if (dto.status !== undefined) changes.status = dto.status;
   if (dto.locationId !== undefined) changes.locationId = dto.locationId;
-  if (dto.quoteAmount !== undefined) changes.quoteAmount = dto.quoteAmount;
   if (dto.invoicedAt !== undefined) changes.invoicedAt = date(dto.invoicedAt);
   return changes;
 }
@@ -510,7 +526,11 @@ function toSummary(
   clientName: string,
   extra: Pick<
     Summary,
-    'assignmentCount' | 'assignmentTypes' | 'firstStart' | 'lastEnd'
+    | 'assignmentCount'
+    | 'assignmentTypes'
+    | 'totalAmount'
+    | 'firstStart'
+    | 'lastEnd'
   >,
 ): Summary {
   return {
@@ -520,7 +540,6 @@ function toSummary(
     status: c.status,
     client: { id: c.clientId, name: clientName },
     requestId: c.requestId,
-    quoteAmount: c.quoteAmount === null ? null : Number(c.quoteAmount),
     invoicedAt: c.invoicedAt ? c.invoicedAt.slice(0, 10) : null,
     createdAt: c.createdAt,
     ...extra,

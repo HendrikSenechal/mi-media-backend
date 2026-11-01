@@ -66,6 +66,11 @@ export class AssignmentInputDto {
   @IsIn(ASSIGNMENT_TYPES)
   type?: AssignmentType;
 
+  @ApiProperty({ example: 'Trouwdag' })
+  @IsString()
+  @Length(1, 255)
+  title: string;
+
   @ApiProperty({ required: false, nullable: true })
   @IsOptional()
   @IsString()
@@ -87,7 +92,12 @@ export class AssignmentInputDto {
   @IsInt()
   employeeId?: number | null;
 
-  @ApiProperty({ required: false, nullable: true, example: 450 })
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    example: 450,
+    description: 'Its price; the commission total adds these up',
+  })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
@@ -135,17 +145,6 @@ export class CommissionFieldsDto {
   @IsOptional()
   @IsInt()
   locationId?: number | null;
-
-  @ApiProperty({
-    required: false,
-    nullable: true,
-    description: 'The quoted total',
-  })
-  @IsOptional()
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
-  @Max(99999999)
-  quoteAmount?: number | null;
 
   @ApiProperty({ required: false, nullable: true, example: '2027-07-01' })
   @IsOptional()
@@ -221,6 +220,9 @@ export class AssignmentResponseDto {
   @ApiProperty({ enum: ASSIGNMENT_TYPES })
   type: AssignmentType;
 
+  @ApiProperty()
+  title: string;
+
   @ApiProperty({ nullable: true, type: String })
   description: string | null;
 
@@ -264,8 +266,11 @@ export class CommissionSummaryDto {
   @ApiProperty({ nullable: true, type: Number })
   requestId: number | null;
 
-  @ApiProperty({ nullable: true, type: Number })
-  quoteAmount: number | null;
+  @ApiProperty({
+    example: 3200,
+    description: 'The prices of its assignments added up',
+  })
+  totalAmount: number;
 
   @ApiProperty({ nullable: true, type: String })
   invoicedAt: string | null;

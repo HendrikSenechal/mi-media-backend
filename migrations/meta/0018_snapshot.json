@@ -90,6 +90,13 @@
           "autoincrement": false,
           "default": "'photo'"
         },
+        "TITLE": {
+          "name": "TITLE",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
         "DESCRIPTION": {
           "name": "DESCRIPTION",
           "type": "text",

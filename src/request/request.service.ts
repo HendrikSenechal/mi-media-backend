@@ -5,7 +5,18 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, desc, eq, isNull, like, or, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  count,
+  desc,
+  eq,
+  isNull,
+  like,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
+import { type PageSlice } from '../common/common.dto';
 import {
   type DatabaseProvider,
   InjectDrizzle,
@@ -28,6 +39,8 @@ export interface RequestFilter {
   clientId?: number;
   unlinked?: boolean;
   search?: string;
+  // One page; without it, all of them
+  slice?: PageSlice | null;
 }
 
 type Link = { clientId: number; linkedBy: 'vat' | 'email' } | null;
@@ -71,7 +84,10 @@ export class RequestService {
     });
   }
 
-  async getAll(filter: RequestFilter = {}): Promise<RequestResponseDto[]> {
+  /** Requests, newest first (a page of them, or all). */
+  async getAll(
+    filter: RequestFilter = {},
+  ): Promise<{ items: RequestResponseDto[]; total: number }> {
     const conditions: SQL[] = [];
     if (filter.status && filter.status !== 'all') {
       conditions.push(eq(request.status, filter.status));
@@ -94,10 +110,17 @@ export class RequestService {
       );
     }
 
-    const rows = await this.query()
-      .where(conditions.length ? and(...conditions) : undefined)
+    const where = conditions.length ? and(...conditions) : undefined;
+    const rows = this.query()
+      .where(where)
       .orderBy(desc(request.createdAt), desc(request.id));
-    return rows.map(toResponse);
+    if (filter.slice)
+      rows.limit(filter.slice.limit).offset(filter.slice.offset);
+    const [{ total }] = await this.db
+      .select({ total: count() })
+      .from(request)
+      .where(where);
+    return { items: (await rows).map(toResponse), total: Number(total) };
   }
 
   async getById(id: number): Promise<RequestResponseDto> {

@@ -34,6 +34,7 @@ import {
   type CommissionStatus,
 } from '../drizzle/schema';
 import { Role } from '../common/enums';
+import { type PageSlice } from '../common/common.dto';
 import { text } from '../client/client.format';
 import { toLocationResponse } from '../location/location.service';
 import {
@@ -68,6 +69,8 @@ export interface CommissionFilter {
   search?: string;
   status?: CommissionStatus;
   clientId?: number;
+  // One page; without it, all of them
+  slice?: PageSlice | null;
 }
 
 /**
@@ -78,7 +81,9 @@ export interface CommissionFilter {
 export class CommissionService {
   constructor(@InjectDrizzle() private readonly db: DatabaseProvider) {}
 
-  async getAll(filter: CommissionFilter = {}): Promise<CommissionSummaryDto[]> {
+  async getAll(
+    filter: CommissionFilter = {},
+  ): Promise<{ items: CommissionSummaryDto[]; total: number }> {
     const conditions: SQL[] = [];
     if (filter.status) conditions.push(eq(commission.status, filter.status));
     if (filter.clientId !== undefined) {
@@ -92,7 +97,8 @@ export class CommissionService {
       );
     }
 
-    const rows = await this.db
+    const where = conditions.length ? and(...conditions) : undefined;
+    const query = this.db
       .select({
         commission,
         clientName: client.name,
@@ -106,9 +112,19 @@ export class CommissionService {
         assignmentPeriod,
         eq(assignmentPeriod.assignmentId, assignment.id),
       )
-      .where(conditions.length ? and(...conditions) : undefined)
+      .where(where)
       .groupBy(commission.id)
-      .orderBy(desc(commission.createdAt), desc(commission.id));
+      .orderBy(desc(commission.createdAt), desc(commission.id))
+      .$dynamic();
+    if (filter.slice) {
+      query.limit(filter.slice.limit).offset(filter.slice.offset);
+    }
+    const rows = await query;
+    const [{ total }] = await this.db
+      .select({ total: count() })
+      .from(commission)
+      .innerJoin(client, eq(client.id, commission.clientId))
+      .where(where);
 
     // Counted apart: the join above has a row per period
     const ids = rows.map((r) => r.commission.id);
@@ -135,7 +151,7 @@ export class CommissionService {
     const typesOf = (id: number) =>
       sortTypes(counts.filter((c) => c.commissionId === id).map((c) => c.type));
 
-    return rows.map((row) =>
+    const items = rows.map((row) =>
       toSummary(row.commission, row.clientName, {
         assignmentCount: countOf(row.commission.id),
         assignmentTypes: typesOf(row.commission.id),
@@ -144,6 +160,7 @@ export class CommissionService {
         lastEnd: row.lastEnd ? fromDb(String(row.lastEnd)) : null,
       }),
     );
+    return { items, total: Number(total) };
   }
 
   async getById(id: number): Promise<CommissionResponseDto> {

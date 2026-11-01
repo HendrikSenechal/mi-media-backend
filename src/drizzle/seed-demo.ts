@@ -647,6 +647,125 @@ const COMMISSIONS: CommissionSeed[] = [
   },
 ];
 
+// Plenty more, made up from a few lists: enough for three pages (of 20) in
+// Klanten, Aanvragen and Commissies
+const BULK = 45;
+const FIRST_NAMES = [
+  'Lucas',
+  'Emma',
+  'Noah',
+  'Olivia',
+  'Arthur',
+  'Louise',
+  'Jules',
+  'Mila',
+  'Victor',
+  'Elena',
+  'Finn',
+  'Nora',
+];
+const SURNAMES = [
+  'Peeters',
+  'Janssens',
+  'Maes',
+  'Jacobs',
+  'Mertens',
+  'Willems',
+  'Claes',
+  'Goossens',
+  'Wouters',
+  'De Smet',
+  'Dubois',
+  'Lambert',
+];
+const TRADES = [
+  'Bakkerij',
+  'Architecten',
+  'Sportclub',
+  'Garage',
+  'Advocaten',
+  'Brasserie',
+  'Drukkerij',
+  'Bouw',
+  'Tandartsen',
+  'Reisbureau',
+];
+const CITIES: [string, string][] = [
+  ['9000', 'Gent'],
+  ['2000', 'Antwerpen'],
+  ['8000', 'Brugge'],
+  ['3000', 'Leuven'],
+  ['8500', 'Kortrijk'],
+  ['9300', 'Aalst'],
+  ['2800', 'Mechelen'],
+  ['3500', 'Hasselt'],
+];
+const CATEGORIES = [
+  'corporate',
+  'event',
+  'wedding',
+  'nightlife',
+  'other',
+] as const;
+const STATUSES = ['draft', 'confirmed', 'done', 'cancelled'] as const;
+const pick = <T>(list: readonly T[], i: number) => list[i % list.length];
+
+for (let i = 0; i < BULK; i++) {
+  const person = `${pick(FIRST_NAMES, i)} ${pick(SURNAMES, i * 7)}`;
+  const company = i % 3 !== 0;
+  const name = company
+    ? `${pick(TRADES, i)} ${pick(SURNAMES, i * 5)} ${i + 1}`
+    : person;
+  const [postalCode, city] = pick(CITIES, i);
+  const email = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${i}@example.com`;
+  CLIENTS.push({
+    key: `bulk-${i}`,
+    type: company ? 'company' : 'private',
+    name,
+    contactName: company ? person : null,
+    email,
+    postalCode,
+    city,
+    enterpriseNumber: company ? enterprise(`09${100000 + i}`) : null,
+    isActive: i % 10 === 9 ? 0 : 1,
+    notes: null,
+  });
+  REQUESTS.push({
+    // One in three from someone who isn't a client yet
+    client: i % 3 === 2 ? undefined : `bulk-${i}`,
+    linkedBy: 'email',
+    type: i % 2 ? 'question' : 'booking',
+    status: pick(['new', 'handled', 'new'] as const, i),
+    firstName: pick(FIRST_NAMES, i),
+    surname: pick(SURNAMES, i * 7),
+    email,
+    message:
+      i % 2
+        ? 'Hebben jullie nog plaats op deze datum? Graag wat meer info over de prijzen.'
+        : 'Graag een offerte voor foto’s van ons evenement, met een selectie de dag erna.',
+    eventDays: i % 2 ? null : [day(14 + i * 3, '18:00', '23:00')],
+    page: '/nl/contact',
+    language: 'nl',
+    createdAt: daysAgo(6 + i * 2, 9 + (i % 9), (i * 13) % 60),
+  });
+  COMMISSIONS.push({
+    client: `bulk-${i}`,
+    title: `${pick(['Jubileum', 'Personeelsfeest', 'Fotoshoot', 'Opening', 'Huwelijk', 'Clubnacht'], i)} ${name}`,
+    category: pick(CATEGORIES, i),
+    status: pick(STATUSES, i),
+    assignments: [
+      {
+        type: pick(['photo', 'video', 'clips'] as const, i),
+        title: 'Hoofdopdracht',
+        status: 'planned',
+        staffed: i % 2 === 0,
+        amount: i % 4 === 3 ? undefined : 300 + (i % 8) * 150,
+        periods: [{ start: [i * 4 - 60, '14:00'], end: [i * 4 - 60, '20:00'] }],
+      },
+    ],
+  });
+}
+
 async function main() {
   const connection = await mysql.createConnection({ uri: url, timezone: 'Z' });
   await connection.query("SET time_zone = '+00:00'");

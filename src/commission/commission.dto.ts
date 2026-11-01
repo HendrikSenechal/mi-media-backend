@@ -323,6 +323,9 @@ export class CommissionResponseDto extends CommissionSummaryDto {
 export class CommissionListResponseDto {
   @ApiProperty({ type: [CommissionSummaryDto] })
   items: CommissionSummaryDto[];
+
+  @ApiProperty({ example: 57, description: 'All matches, over every page' })
+  total: number;
 }
 
 export class EmployeeOptionDto {

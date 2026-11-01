@@ -27,6 +27,7 @@ import {
 import { Public } from '../auth/decorators/public.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Role } from '../common/enums';
+import { ApiPageQuery, pageSlice } from '../common/common.dto';
 
 // The visitor's address for the rate limit; never stored. Behind the
 // hosting's proxy it's the last X-Forwarded-For entry (the one the proxy
@@ -74,6 +75,7 @@ export class RequestController {
   @ApiQuery({ name: 'clientId', required: false, type: Number })
   @ApiQuery({ name: 'unlinked', required: false, example: 'true' })
   @ApiQuery({ name: 'search', required: false })
+  @ApiPageQuery()
   @Get()
   @Roles(Role.ADMINISTRATOR, Role.MANAGER, Role.EDITOR)
   async getAll(
@@ -81,8 +83,10 @@ export class RequestController {
     @Query('clientId') clientId?: string,
     @Query('unlinked') unlinked?: string,
     @Query('search') search?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
   ): Promise<RequestListResponseDto> {
-    const items = await this.requestService.getAll({
+    return this.requestService.getAll({
       status: [...REQUEST_STATUSES, 'all'].includes(status ?? '')
         ? (status as RequestStatus | 'all')
         : 'all',
@@ -90,8 +94,8 @@ export class RequestController {
         clientId && /^\d+$/.test(clientId) ? Number(clientId) : undefined,
       unlinked: unlinked === 'true',
       search,
+      slice: pageSlice(page, limit),
     });
-    return { items };
   }
 
   // Declared before GET :id, so "count" isn't parsed as an id

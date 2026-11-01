@@ -208,6 +208,9 @@ export class RequestResponseDto {
 export class RequestListResponseDto {
   @ApiProperty({ type: [RequestResponseDto] })
   items: RequestResponseDto[];
+
+  @ApiProperty({ example: 57, description: 'All matches, over every page' })
+  total: number;
 }
 
 export class RequestCountResponseDto {

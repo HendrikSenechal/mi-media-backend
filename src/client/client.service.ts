@@ -5,7 +5,17 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { and, asc, eq, isNull, like, ne, or, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  eq,
+  isNull,
+  like,
+  ne,
+  or,
+  type SQL,
+} from 'drizzle-orm';
 import {
   type DatabaseProvider,
   InjectDrizzle,
@@ -23,6 +33,7 @@ import {
   normalizeWebsite,
   text,
 } from './client.format';
+import { type PageSlice } from '../common/common.dto';
 
 // Address suggestions: Photon (OpenStreetMap), free and without a key, with
 // results near Gent first
@@ -56,11 +67,12 @@ export class ClientService {
 
   constructor(@InjectDrizzle() private readonly db: DatabaseProvider) {}
 
-  /** All clients, by name; `search` looks in name, contact, email and city. */
+  /** Clients by name (a page of them, or all); `search` looks in name, contact, email and city. */
   async getAll(
     search?: string,
     filter: ClientFilter = 'active',
-  ): Promise<ClientResponseDto[]> {
+    slice: PageSlice | null = null,
+  ): Promise<{ items: ClientResponseDto[]; total: number }> {
     const conditions: SQL[] = [];
     if (filter !== 'all') {
       conditions.push(eq(client.isActive, filter === 'active' ? 1 : 0));
@@ -78,10 +90,16 @@ export class ClientService {
       );
     }
 
-    const rows = await this.query()
-      .where(conditions.length ? and(...conditions) : undefined)
-      .orderBy(asc(client.name));
-    return rows.map(toResponse);
+    const where = conditions.length ? and(...conditions) : undefined;
+    const rows = this.query()
+      .where(where)
+      .orderBy(asc(client.name), asc(client.id));
+    if (slice) rows.limit(slice.limit).offset(slice.offset);
+    const [{ total }] = await this.db
+      .select({ total: count() })
+      .from(client)
+      .where(where);
+    return { items: (await rows).map(toResponse), total: Number(total) };
   }
 
   async getById(id: number): Promise<ClientResponseDto> {

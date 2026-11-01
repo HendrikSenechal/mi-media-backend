@@ -28,6 +28,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/currentUser.decorator';
 import { type Session } from '../types/auth';
 import { Role } from '../common/enums';
+import { ApiPageQuery, pageSlice } from '../common/common.dto';
 import { type CommissionStatus } from '../drizzle/schema';
 
 @ApiTags('Commissions')
@@ -41,21 +42,24 @@ export class CommissionController {
   @ApiQuery({ name: 'search', required: false })
   @ApiQuery({ name: 'status', required: false, enum: COMMISSION_STATUSES })
   @ApiQuery({ name: 'clientId', required: false, type: Number })
+  @ApiPageQuery()
   @Get()
   async getAll(
     @Query('search') search?: string,
     @Query('status') status?: string,
     @Query('clientId') clientId?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
   ): Promise<CommissionListResponseDto> {
-    const items = await this.commissionService.getAll({
+    return this.commissionService.getAll({
       search,
       status: COMMISSION_STATUSES.includes(status as CommissionStatus)
         ? (status as CommissionStatus)
         : undefined,
       clientId:
         clientId && /^\d+$/.test(clientId) ? Number(clientId) : undefined,
+      slice: pageSlice(page, limit),
     });
-    return { items };
   }
 
   // Declared before GET :id, so "employees" isn't parsed as an id

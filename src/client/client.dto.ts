@@ -215,6 +215,9 @@ export class ClientResponseDto {
 export class ClientListResponseDto {
   @ApiProperty({ type: [ClientResponseDto] })
   items: ClientResponseDto[];
+
+  @ApiProperty({ example: 57, description: 'All matches, over every page' })
+  total: number;
 }
 
 export class AddressSuggestionDto {

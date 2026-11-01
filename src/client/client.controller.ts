@@ -27,6 +27,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/currentUser.decorator';
 import { type Session } from '../types/auth';
 import { Role } from '../common/enums';
+import { ApiPageQuery, pageSlice } from '../common/common.dto';
 
 const FILTERS: ClientFilter[] = ['active', 'inactive', 'all'];
 
@@ -44,15 +45,18 @@ export class ClientController {
   })
   @ApiQuery({ name: 'search', required: false, example: 'janssens' })
   @ApiQuery({ name: 'status', required: false, enum: FILTERS })
+  @ApiPageQuery()
   @Get()
   async getAll(
     @Query('search') search?: string,
     @Query('status') status?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
   ): Promise<ClientListResponseDto> {
     const filter = FILTERS.includes(status as ClientFilter)
       ? (status as ClientFilter)
       : 'active';
-    return { items: await this.clientService.getAll(search, filter) };
+    return this.clientService.getAll(search, filter, pageSlice(page, limit));
   }
 
   // Declared before GET :id, so "address-search" isn't parsed as an id

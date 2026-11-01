@@ -154,6 +154,9 @@ export class ClientResponseDto {
   @ApiProperty({ example: 1 })
   id: number;
 
+  @ApiProperty({ nullable: true, type: String, description: 'Profile picture' })
+  photoUrl: string | null;
+
   @ApiProperty({ enum: CLIENT_TYPES })
   type: ClientType;
 

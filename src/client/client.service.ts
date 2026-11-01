@@ -1,5 +1,7 @@
 import {
+  BadRequestException,
   ConflictException,
+  FileTypeValidator,
   Injectable,
   Logger,
   NotFoundException,
@@ -20,7 +22,9 @@ import {
   type DatabaseProvider,
   InjectDrizzle,
 } from '../drizzle/drizzle.provider';
-import { client, commission, request, user } from '../drizzle/schema';
+import { client, commission, media, request, user } from '../drizzle/schema';
+import { StorageService } from '../storage/storage.service';
+import { ALLOWED_TYPES } from '../media/media.constants';
 import {
   AddressSuggestionDto,
   ClientResponseDto,
@@ -45,6 +49,8 @@ const USER_AGENT = 'MircoPhoto-webapp/1.0 (+https://www.mircophoto.com)';
 
 export type ClientFilter = 'active' | 'inactive' | 'all';
 
+export const MAX_PHOTO_SIZE = 2 * 1024 * 1024; // 2 MB
+
 interface PhotonFeature {
   geometry: { coordinates: [number, number] };
   properties: {
@@ -65,7 +71,10 @@ interface PhotonFeature {
 export class ClientService {
   private readonly logger = new Logger(ClientService.name);
 
-  constructor(@InjectDrizzle() private readonly db: DatabaseProvider) {}
+  constructor(
+    @InjectDrizzle() private readonly db: DatabaseProvider,
+    private readonly storage: StorageService,
+  ) {}
 
   /** Clients by name (a page of them, or all); `search` looks in name, contact, email and city. */
   async getAll(
@@ -99,13 +108,16 @@ export class ClientService {
       .select({ total: count() })
       .from(client)
       .where(where);
-    return { items: (await rows).map(toResponse), total: Number(total) };
+    const items = await Promise.all(
+      (await rows).map((row) => this.toResponse(row)),
+    );
+    return { items, total: Number(total) };
   }
 
   async getById(id: number): Promise<ClientResponseDto> {
     const [row] = await this.query().where(eq(client.id, id));
     if (!row) throw new NotFoundException('No client with this id exists');
-    return toResponse(row);
+    return this.toResponse(row);
   }
 
   async create(
@@ -195,7 +207,97 @@ export class ClientService {
         'This client has commissions: delete those first or set the client inactive',
       );
     }
-    await this.db.delete(client).where(eq(client.id, id));
+    const photo = await this.db.transaction(async (tx) => {
+      const existing = await currentPhoto(tx, id);
+      await tx.delete(client).where(eq(client.id, id));
+      if (existing) await tx.delete(media).where(eq(media.id, existing.id));
+      return existing;
+    });
+    if (photo) await this.deleteFile(photo.storageKey);
+  }
+
+  /**
+   * Sets the profile picture. A previous picture is deleted (database row
+   * and file), so storage only holds the picture in use.
+   */
+  async setPhoto(
+    id: number,
+    file: Express.Multer.File,
+  ): Promise<ClientResponseDto> {
+    await this.getById(id);
+
+    if (file.size > MAX_PHOTO_SIZE) {
+      throw new BadRequestException(
+        `This file is larger than ${MAX_PHOTO_SIZE / 1024 / 1024} MB`,
+      );
+    }
+    const typeOk = await new FileTypeValidator({
+      fileType: ALLOWED_TYPES,
+    }).isValid(file);
+    if (!typeOk) {
+      throw new BadRequestException(
+        'A profile picture must be an image (jpeg, png, webp, avif or gif)',
+      );
+    }
+
+    // Upload first: if anything below fails, the current picture stays
+    const storageKey = await this.storage.upload(`clients/${id}`, file);
+    let previous: { id: number; storageKey: string } | undefined;
+    try {
+      await this.db.transaction(async (tx) => {
+        const existing = await currentPhoto(tx, id);
+        const [{ id: mediaId }] = await tx
+          .insert(media)
+          .values({
+            storageKey,
+            originalName: file.originalname,
+            contentType: file.mimetype,
+            sizeBytes: file.size,
+            category: 'client-photo',
+          })
+          .$returningId();
+        await tx
+          .update(client)
+          .set({ photoMediaId: mediaId })
+          .where(eq(client.id, id));
+        if (existing) {
+          await tx.delete(media).where(eq(media.id, existing.id));
+          previous = existing;
+        }
+      });
+    } catch (error) {
+      // Nothing points to the new file: remove it again
+      await this.deleteFile(storageKey);
+      throw error;
+    }
+    if (previous) await this.deleteFile(previous.storageKey);
+    return this.getById(id);
+  }
+
+  /** Removes the profile picture (database row and file). */
+  async removePhoto(id: number): Promise<ClientResponseDto> {
+    await this.getById(id);
+    const removed = await this.db.transaction(async (tx) => {
+      const existing = await currentPhoto(tx, id);
+      if (!existing) return undefined;
+      await tx
+        .update(client)
+        .set({ photoMediaId: null })
+        .where(eq(client.id, id));
+      await tx.delete(media).where(eq(media.id, existing.id));
+      return existing;
+    });
+    if (removed) await this.deleteFile(removed.storageKey);
+    return this.getById(id);
+  }
+
+  private async deleteFile(key: string) {
+    try {
+      await this.storage.delete(key);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`Could not delete ${key} from storage: ${reason}`);
+    }
   }
 
   /** Address suggestions while typing, each with its coordinates. */
@@ -246,17 +348,29 @@ export class ClientService {
     }
   }
 
-  // A client with the name of whoever added it
+  // A client with the name of whoever added it and its picture
   private query() {
     return this.db
       .select({
         client,
         creatorName: user.name,
         creatorLastname: user.lastname,
+        photoKey: media.storageKey,
       })
       .from(client)
       .leftJoin(user, eq(user.id, client.createdBy))
+      .leftJoin(media, eq(media.id, client.photoMediaId))
       .$dynamic();
+  }
+
+  private async toResponse({
+    photoKey,
+    ...row
+  }: ClientRow): Promise<ClientResponseDto> {
+    return {
+      ...toResponse(row),
+      photoUrl: photoKey ? await this.storage.getUrl(photoKey) : null,
+    };
   }
 
   // The given fields in their stored form (only those present in `dto`)
@@ -340,13 +454,29 @@ type ClientRow = {
   client: typeof client.$inferSelect;
   creatorName: string | null;
   creatorLastname: string | null;
+  photoKey: string | null;
 };
 
+type Transaction = Parameters<
+  Parameters<DatabaseProvider['transaction']>[0]
+>[0];
+
+// The client's picture, locked for the rest of the transaction
+async function currentPhoto(tx: Transaction, id: number) {
+  const [existing] = await tx
+    .select({ id: media.id, storageKey: media.storageKey })
+    .from(client)
+    .innerJoin(media, eq(media.id, client.photoMediaId))
+    .where(eq(client.id, id))
+    .for('update');
+  return existing;
+}
+
 function toResponse({
-  client: row,
+  client: { photoMediaId: _photo, ...row },
   creatorName,
   creatorLastname,
-}: ClientRow): ClientResponseDto {
+}: Omit<ClientRow, 'photoKey'>): Omit<ClientResponseDto, 'photoUrl'> {
   return {
     ...row,
     latitude: row.latitude === null ? null : Number(row.latitude),

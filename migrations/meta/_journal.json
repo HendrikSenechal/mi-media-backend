@@ -141,6 +141,13 @@
       "when": 1793560643319,
       "tag": "0019_empty_shape",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "5",
+      "when": 1793566752427,
+      "tag": "0020_client_photo",
+      "breakpoints": true
     }
   ]
 }

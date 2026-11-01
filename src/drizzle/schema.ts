@@ -178,6 +178,13 @@ export const client = mysqlTable(
     enterpriseNumber: varchar('ENTERPRISE_NUMBER', { length: 10 }),
     notes: text('NOTES'),
     isActive: tinyint('IS_ACTIVE').default(1).notNull(),
+    // Profile picture (a logo or portrait), already cropped to a square in
+    // the webapp. The client owns the media row: replacing or removing the
+    // picture deletes it.
+    photoMediaId: bigint('PHOTO_MEDIA_ID', { mode: 'number' }).references(
+      (): AnyMySqlColumn => media.id,
+      { onDelete: 'set null', onUpdate: 'restrict' },
+    ),
     // Who added the client; empty once that account is deleted
     createdBy: bigint('CREATED_BY', { mode: 'number' }).references(
       () => user.id,

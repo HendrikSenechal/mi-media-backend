@@ -468,7 +468,7 @@ async function insertAssignment(
     .values({
       ...assignmentValues(input),
       commissionId,
-      title: input.title.trim(),
+      title: input.title?.trim() ?? '',
     })
     .$returningId();
   await insertPeriods(tx, id, input.periods);

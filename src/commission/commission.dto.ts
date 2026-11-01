@@ -81,10 +81,11 @@ export class AssignmentInputDto {
   @IsIn(ASSIGNMENT_TYPES)
   type?: AssignmentType;
 
-  @ApiProperty({ example: 'Trouwdag' })
+  @ApiProperty({ required: false, example: 'Trouwdag' })
+  @IsOptional()
   @IsString()
-  @Length(1, 255)
-  title: string;
+  @MaxLength(255)
+  title?: string;
 
   @ApiProperty({ required: false, nullable: true })
   @IsOptional()

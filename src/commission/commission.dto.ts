@@ -19,14 +19,12 @@ import {
 } from 'class-validator';
 import {
   type AssignmentStatus,
+  type AssignmentType,
   type CommissionStatus,
-  type CommissionType,
-  type CrewRole,
   type WorkCategory,
 } from '../drizzle/schema';
 import { LocationResponseDto } from '../location/location.dto';
 
-export const COMMISSION_TYPES: CommissionType[] = ['project', 'contract'];
 export const COMMISSION_STATUSES: CommissionStatus[] = [
   'draft',
   'confirmed',
@@ -46,26 +44,11 @@ export const CATEGORIES: WorkCategory[] = [
   'nightlife',
   'other',
 ];
-export const CREW_ROLES: CrewRole[] = [
-  'photographer',
-  'videographer',
-  'assistant',
-];
+export const ASSIGNMENT_TYPES: AssignmentType[] = ['photo', 'video', 'clips'];
 
 // Local (Belgian) date and time as planned: 2027-06-12T14:00
 const DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-export class CrewInputDto {
-  @ApiProperty({ example: 4 })
-  @IsInt()
-  userId: number;
-
-  @ApiProperty({ enum: CREW_ROLES, required: false, example: 'photographer' })
-  @IsOptional()
-  @IsIn(CREW_ROLES)
-  role?: CrewRole;
-}
 
 export class PeriodInputDto {
   @ApiProperty({ example: '2027-06-12T14:00' })
@@ -90,17 +73,14 @@ export class PeriodInputDto {
   @IsOptional()
   @IsInt()
   locationId?: number | null;
-
-  @ApiProperty({ required: false, type: [CrewInputDto] })
-  @IsOptional()
-  @IsArray()
-  @ArrayMaxSize(20)
-  @ValidateNested({ each: true })
-  @Type(() => CrewInputDto)
-  crew?: CrewInputDto[];
 }
 
 export class AssignmentInputDto {
+  @ApiProperty({ enum: ASSIGNMENT_TYPES, required: false, example: 'photo' })
+  @IsOptional()
+  @IsIn(ASSIGNMENT_TYPES)
+  type?: AssignmentType;
+
   @ApiProperty({ example: 'Trouwdag' })
   @IsString()
   @Length(1, 255)
@@ -122,17 +102,22 @@ export class AssignmentInputDto {
   @IsInt()
   locationId?: number | null;
 
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    example: 4,
+    description: 'The employee who does it',
+  })
+  @IsOptional()
+  @IsInt()
+  employeeId?: number | null;
+
   @ApiProperty({ required: false, nullable: true, example: 450 })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   @Max(99999999)
   amount?: number | null;
-
-  @ApiProperty({ required: false, nullable: true, example: '2027-07-01' })
-  @IsOptional()
-  @Matches(DATE)
-  invoicedAt?: string | null;
 
   @ApiProperty({ required: false })
   @IsOptional()
@@ -151,10 +136,6 @@ export class AssignmentInputDto {
 export class UpdateAssignmentDto extends PartialType(AssignmentInputDto) {}
 
 export class CommissionFieldsDto {
-  @ApiProperty({ enum: COMMISSION_TYPES })
-  @IsIn(COMMISSION_TYPES)
-  type: CommissionType;
-
   @ApiProperty({ example: 'Huwelijk Lotte & Pieter' })
   @IsString()
   @Length(1, 255)
@@ -179,34 +160,13 @@ export class CommissionFieldsDto {
   @ApiProperty({
     required: false,
     nullable: true,
-    description: 'Project: the agreed total',
+    description: 'The quoted total',
   })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   @Max(99999999)
   quoteAmount?: number | null;
-
-  @ApiProperty({
-    required: false,
-    nullable: true,
-    description: 'Contract: price per assignment',
-  })
-  @IsOptional()
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
-  @Max(99999999)
-  rateAmount?: number | null;
-
-  @ApiProperty({ required: false, nullable: true, example: '2027-01-01' })
-  @IsOptional()
-  @Matches(DATE)
-  startsOn?: string | null;
-
-  @ApiProperty({ required: false, nullable: true, example: '2027-12-31' })
-  @IsOptional()
-  @Matches(DATE)
-  endsOn?: string | null;
 
   @ApiProperty({ required: false, nullable: true, example: '2027-07-01' })
   @IsOptional()
@@ -233,13 +193,17 @@ export class CreateCommissionDto extends CommissionFieldsDto {
   @IsInt()
   requestId?: number;
 
-  @ApiProperty({ type: [AssignmentInputDto] })
+  @ApiProperty({
+    type: [AssignmentInputDto],
+    required: false,
+    description: 'Assignments can also be added afterwards',
+  })
+  @IsOptional()
   @IsArray()
-  @ArrayMinSize(1)
   @ArrayMaxSize(50)
   @ValidateNested({ each: true })
   @Type(() => AssignmentInputDto)
-  assignments: AssignmentInputDto[];
+  assignments?: AssignmentInputDto[];
 }
 
 export class UpdateCommissionDto extends PartialType(CommissionFieldsDto) {
@@ -250,20 +214,6 @@ export class UpdateCommissionDto extends PartialType(CommissionFieldsDto) {
 }
 
 // ---- Responses ----
-
-export class CrewMemberDto {
-  @ApiProperty()
-  userId: number;
-
-  @ApiProperty()
-  name: string;
-
-  @ApiProperty()
-  lastname: string;
-
-  @ApiProperty({ enum: CREW_ROLES })
-  role: CrewRole;
-}
 
 export class PeriodResponseDto {
   @ApiProperty()
@@ -284,9 +234,17 @@ export class PeriodResponseDto {
     description: 'Only when it differs from the assignment',
   })
   location: LocationResponseDto | null;
+}
 
-  @ApiProperty({ type: [CrewMemberDto] })
-  crew: CrewMemberDto[];
+export class EmployeeDto {
+  @ApiProperty()
+  id: number;
+
+  @ApiProperty()
+  name: string;
+
+  @ApiProperty()
+  lastname: string;
 }
 
 export class AssignmentResponseDto {
@@ -295,6 +253,9 @@ export class AssignmentResponseDto {
 
   @ApiProperty()
   commissionId: number;
+
+  @ApiProperty({ enum: ASSIGNMENT_TYPES })
+  type: AssignmentType;
 
   @ApiProperty()
   title: string;
@@ -308,11 +269,11 @@ export class AssignmentResponseDto {
   @ApiProperty({ nullable: true, type: LocationResponseDto })
   location: LocationResponseDto | null;
 
+  @ApiProperty({ nullable: true, type: EmployeeDto })
+  employee: EmployeeDto | null;
+
   @ApiProperty({ nullable: true, type: Number })
   amount: number | null;
-
-  @ApiProperty({ nullable: true, type: String, example: '2027-07-01' })
-  invoicedAt: string | null;
 
   @ApiProperty()
   isActive: boolean;
@@ -333,9 +294,6 @@ export class CommissionSummaryDto {
   @ApiProperty()
   id: number;
 
-  @ApiProperty({ enum: COMMISSION_TYPES })
-  type: CommissionType;
-
   @ApiProperty()
   title: string;
 
@@ -354,9 +312,6 @@ export class CommissionSummaryDto {
   @ApiProperty({ nullable: true, type: Number })
   quoteAmount: number | null;
 
-  @ApiProperty({ nullable: true, type: Number })
-  rateAmount: number | null;
-
   @ApiProperty({ nullable: true, type: String })
   invoicedAt: string | null;
 
@@ -365,6 +320,13 @@ export class CommissionSummaryDto {
 
   @ApiProperty()
   assignmentCount: number;
+
+  @ApiProperty({
+    enum: ASSIGNMENT_TYPES,
+    isArray: true,
+    description: 'The kinds of work in it',
+  })
+  assignmentTypes: AssignmentType[];
 
   @ApiProperty({
     nullable: true,
@@ -388,12 +350,6 @@ export class CommissionResponseDto extends CommissionSummaryDto {
   @ApiProperty({ nullable: true, type: String })
   description: string | null;
 
-  @ApiProperty({ nullable: true, type: String })
-  startsOn: string | null;
-
-  @ApiProperty({ nullable: true, type: String })
-  endsOn: string | null;
-
   @ApiProperty({ nullable: true, type: CommissionRefDto })
   createdBy: CommissionRefDto | null;
 
@@ -409,7 +365,7 @@ export class CommissionListResponseDto {
   items: CommissionSummaryDto[];
 }
 
-export class CrewOptionDto {
+export class EmployeeOptionDto {
   @ApiProperty()
   id: number;
 
@@ -423,7 +379,7 @@ export class CrewOptionDto {
   role: string;
 }
 
-export class CrewOptionListDto {
-  @ApiProperty({ type: [CrewOptionDto] })
-  items: CrewOptionDto[];
+export class EmployeeOptionListDto {
+  @ApiProperty({ type: [EmployeeOptionDto] })
+  items: EmployeeOptionDto[];
 }

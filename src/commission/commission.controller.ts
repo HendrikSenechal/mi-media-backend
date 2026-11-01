@@ -17,11 +17,10 @@ import {
   AssignmentInputDto,
   AssignmentResponseDto,
   COMMISSION_STATUSES,
-  COMMISSION_TYPES,
   CommissionListResponseDto,
   CommissionResponseDto,
   CreateCommissionDto,
-  CrewOptionListDto,
+  EmployeeOptionListDto,
   UpdateAssignmentDto,
   UpdateCommissionDto,
 } from './commission.dto';
@@ -29,7 +28,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/currentUser.decorator';
 import { type Session } from '../types/auth';
 import { Role } from '../common/enums';
-import { type CommissionStatus, type CommissionType } from '../drizzle/schema';
+import { type CommissionStatus } from '../drizzle/schema';
 
 @ApiTags('Commissions')
 @ApiBearerAuth()
@@ -41,7 +40,6 @@ export class CommissionController {
   @ApiResponse({ status: 200, type: CommissionListResponseDto })
   @ApiQuery({ name: 'search', required: false })
   @ApiQuery({ name: 'status', required: false, enum: COMMISSION_STATUSES })
-  @ApiQuery({ name: 'type', required: false, enum: COMMISSION_TYPES })
   @ApiQuery({ name: 'clientId', required: false, type: Number })
   @ApiQuery({
     name: 'all',
@@ -53,7 +51,6 @@ export class CommissionController {
   async getAll(
     @Query('search') search?: string,
     @Query('status') status?: string,
-    @Query('type') type?: string,
     @Query('clientId') clientId?: string,
     @Query('all') all?: string,
   ): Promise<CommissionListResponseDto> {
@@ -62,9 +59,6 @@ export class CommissionController {
       status: COMMISSION_STATUSES.includes(status as CommissionStatus)
         ? (status as CommissionStatus)
         : undefined,
-      type: COMMISSION_TYPES.includes(type as CommissionType)
-        ? (type as CommissionType)
-        : undefined,
       clientId:
         clientId && /^\d+$/.test(clientId) ? Number(clientId) : undefined,
       all: all === 'true',
@@ -72,15 +66,15 @@ export class CommissionController {
     return { items };
   }
 
-  // Declared before GET :id, so "crew-options" isn't parsed as an id
+  // Declared before GET :id, so "employees" isn't parsed as an id
   @ApiResponse({
     status: 200,
-    description: 'Who can work on a shoot: active accounts except clients',
-    type: CrewOptionListDto,
+    description: 'Who can do an assignment: active accounts except clients',
+    type: EmployeeOptionListDto,
   })
-  @Get('crew-options')
-  async crewOptions(): Promise<CrewOptionListDto> {
-    return { items: await this.commissionService.crewOptions() };
+  @Get('employees')
+  async employeeOptions(): Promise<EmployeeOptionListDto> {
+    return { items: await this.commissionService.employeeOptions() };
   }
 
   @ApiResponse({ status: 200, type: CommissionResponseDto })

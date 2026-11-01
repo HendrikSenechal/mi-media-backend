@@ -16,7 +16,6 @@ import {
   client,
   commission,
   location,
-  periodCrew,
   request,
   user,
   type RequestEventDay,
@@ -485,29 +484,26 @@ type PeriodSeed = {
   end: [number, string];
   label?: string;
   location?: string;
-  crew?: 'photographer' | 'videographer' | 'assistant';
 };
 type AssignmentSeed = {
+  type: 'photo' | 'video' | 'clips';
   title: string;
   description?: string;
   status: 'planned' | 'confirmed' | 'done' | 'cancelled';
   location?: string;
+  // Done by the team's first member (the admin), or nobody yet
+  staffed?: boolean;
   amount?: number;
-  invoicedDaysAgo?: number;
   periods: PeriodSeed[];
 };
 type CommissionSeed = {
   client: string;
   request?: string;
-  type: 'project' | 'contract';
   title: string;
   description?: string;
   category: 'corporate' | 'event' | 'wedding' | 'nightlife' | 'other';
   status: 'draft' | 'confirmed' | 'done' | 'cancelled';
   quoteAmount?: number;
-  rateAmount?: number;
-  startsIn?: number;
-  endsIn?: number;
   assignments: AssignmentSeed[];
 };
 
@@ -515,7 +511,6 @@ const COMMISSIONS: CommissionSeed[] = [
   {
     client: 'leiezicht',
     request: 'leiezicht-congres',
-    type: 'project',
     title: 'Tweedaags congres Leiezicht',
     description:
       'Sprekers, zalen en netwerkmomenten op beide dagen. Foto’s binnen 48 uur na elke dag.',
@@ -524,30 +519,37 @@ const COMMISSIONS: CommissionSeed[] = [
     quoteAmount: 2850,
     assignments: [
       {
-        title: 'Congres',
+        type: 'photo',
+        title: 'Foto’s congres',
         status: 'confirmed',
         location: 'leiezicht',
+        staffed: true,
         periods: [
           {
             start: [55, '08:30'],
             end: [55, '17:30'],
             label: 'Dag 1: keynotes en sessies',
-            crew: 'photographer',
           },
           {
             start: [56, '08:30'],
             end: [56, '16:00'],
             label: 'Dag 2: workshops en receptie',
-            crew: 'photographer',
           },
         ],
+      },
+      {
+        type: 'video',
+        title: 'Aftermovie',
+        description: 'Twee minuten, met interviews van drie sprekers.',
+        status: 'planned',
+        location: 'leiezicht',
+        periods: [{ start: [55, '08:30'], end: [55, '17:30'] }],
       },
     ],
   },
   {
     client: 'maes',
     request: 'maes-huwelijk',
-    type: 'project',
     title: 'Huwelijk Lotte & Pieter',
     description:
       'Verlovingsshoot in het voorjaar, daarna de volledige trouwdag.',
@@ -556,84 +558,88 @@ const COMMISSIONS: CommissionSeed[] = [
     quoteAmount: 3200,
     assignments: [
       {
+        type: 'photo',
         title: 'Verlovingsshoot',
         status: 'planned',
         location: 'laarne',
+        staffed: true,
         periods: [
           {
             start: [150, '16:00'],
             end: [150, '18:00'],
             label: 'Golden hour in de kasteeltuin',
-            crew: 'photographer',
           },
         ],
       },
       {
+        type: 'photo',
         title: 'Trouwdag',
         status: 'planned',
         location: 'laarne',
+        staffed: true,
         periods: [
           {
             start: [240, '10:30'],
             end: [240, '11:30'],
             label: 'Burgerlijk huwelijk',
             location: 'stadhuis',
-            crew: 'photographer',
           },
           {
             start: [240, '13:00'],
             end: [241, '00:30'],
             label: 'Ceremonie en trouwfeest',
-            crew: 'photographer',
           },
         ],
+      },
+      {
+        type: 'clips',
+        title: 'Clips voor sociale media',
+        description: 'Drie korte verticale clips van de trouwdag.',
+        status: 'planned',
+        location: 'laarne',
+        periods: [{ start: [240, '13:00'], end: [240, '19:00'] }],
       },
     ],
   },
   {
     client: 'volta',
-    type: 'contract',
     title: 'Clubnachten Volta',
     description:
       'Maandelijkse clubnacht: sfeer, line-up en dansvloer. Selectie van 40 foto’s de dag erna.',
     category: 'nightlife',
     status: 'confirmed',
-    rateAmount: 350,
-    startsIn: -40,
-    endsIn: 320,
     assignments: [
       {
+        type: 'photo',
         title: 'Clubnacht oktober',
         status: 'done',
         location: 'volta',
-        invoicedDaysAgo: 20,
-        periods: [
-          { start: [-25, '23:00'], end: [-24, '03:00'], crew: 'photographer' },
-        ],
+        staffed: true,
+        amount: 350,
+        periods: [{ start: [-25, '23:00'], end: [-24, '03:00'] }],
       },
       {
+        type: 'photo',
         title: 'Clubnacht november',
         status: 'confirmed',
         location: 'volta',
-        periods: [
-          { start: [9, '23:00'], end: [10, '03:00'], crew: 'photographer' },
-        ],
+        staffed: true,
+        amount: 350,
+        periods: [{ start: [9, '23:00'], end: [10, '03:00'] }],
       },
       {
+        type: 'video',
         title: 'Clubnacht met internationale dj',
         description: 'Langere set: aftermovie erbij.',
         status: 'planned',
         location: 'volta',
         amount: 550,
-        periods: [
-          { start: [37, '22:00'], end: [38, '04:00'], crew: 'videographer' },
-        ],
+        periods: [{ start: [37, '22:00'], end: [38, '04:00'] }],
       },
     ],
   },
   {
     client: 'techwave',
-    type: 'project',
     title: 'Lancering Techwave',
     description:
       'Keynote, demo’s en receptie. Offerte verstuurd, nog geen antwoord.',
@@ -642,6 +648,7 @@ const COMMISSIONS: CommissionSeed[] = [
     quoteAmount: 1450,
     assignments: [
       {
+        type: 'photo',
         title: 'Productlancering',
         status: 'planned',
         location: 'ladeuze',
@@ -689,7 +696,7 @@ async function main() {
   await db.delete(client).where(like(client.notes, `${DEMO_MARK}%`));
   await db.delete(location).where(like(location.notes, `${DEMO_MARK}%`));
 
-  // Crew: the active team (not clients), the admin first
+  // Who does the staffed assignments: the team (not clients), the admin first
   const team = await db
     .select({ id: user.id, role: user.role })
     .from(user)
@@ -746,21 +753,11 @@ async function main() {
       .values({
         clientId: ids[seed.client],
         requestId,
-        type: seed.type,
         title: seed.title,
         description: seed.description ?? null,
         category: seed.category,
         status: seed.status,
         quoteAmount: seed.quoteAmount ?? null,
-        rateAmount: seed.rateAmount ?? null,
-        startsOn:
-          seed.startsIn !== undefined
-            ? inDays(seed.startsIn, '00:00').slice(0, 10)
-            : null,
-        endsOn:
-          seed.endsIn !== undefined
-            ? inDays(seed.endsIn, '00:00').slice(0, 10)
-            : null,
         createdBy: admin?.id ?? null,
       })
       .$returningId();
@@ -776,35 +773,25 @@ async function main() {
         .insert(assignment)
         .values({
           commissionId,
+          type: a.type,
           title: a.title,
           description: a.description ?? null,
           status: a.status,
           locationId: a.location ? locationIds[a.location] : null,
+          employeeId: a.staffed ? (team[0]?.id ?? null) : null,
           amount: a.amount ?? null,
-          invoicedAt:
-            a.invoicedDaysAgo !== undefined
-              ? daysAgo(a.invoicedDaysAgo, 0)
-              : null,
         })
         .$returningId();
-      for (const [index, p] of a.periods.entries()) {
-        const [{ id: periodId }] = await db
-          .insert(assignmentPeriod)
-          .values({
-            assignmentId,
-            startAt: at(...p.start),
-            endAt: at(...p.end),
-            label: p.label ?? null,
-            locationId: p.location ? locationIds[p.location] : null,
-            position: index + 1,
-          })
-          .$returningId();
-        if (p.crew && team[0]) {
-          await db
-            .insert(periodCrew)
-            .values({ periodId, userId: team[0].id, role: p.crew });
-        }
-      }
+      await db.insert(assignmentPeriod).values(
+        a.periods.map((p, index) => ({
+          assignmentId,
+          startAt: at(...p.start),
+          endAt: at(...p.end),
+          label: p.label ?? null,
+          locationId: p.location ? locationIds[p.location] : null,
+          position: index + 1,
+        })),
+      );
     }
   }
 

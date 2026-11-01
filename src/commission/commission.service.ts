@@ -27,11 +27,10 @@ import {
   client,
   commission,
   location,
-  periodCrew,
   request,
   user,
+  type AssignmentType,
   type CommissionStatus,
-  type CommissionType,
 } from '../drizzle/schema';
 import { Role } from '../common/enums';
 import { text } from '../client/client.format';
@@ -42,14 +41,14 @@ import {
   CommissionResponseDto,
   CommissionSummaryDto,
   CreateCommissionDto,
-  CrewOptionDto,
+  EmployeeOptionDto,
   PeriodInputDto,
   UpdateAssignmentDto,
   UpdateCommissionDto,
 } from './commission.dto';
 
-// Roles that can be crew on a shoot (clients can't)
-const CREW_ROLES = [
+// Roles that can do an assignment (clients can't)
+const EMPLOYEE_ROLES = [
   Role.ADMINISTRATOR,
   Role.MANAGER,
   Role.EDITOR,
@@ -67,14 +66,13 @@ type Tx = Parameters<Parameters<DatabaseProvider['transaction']>[0]>[0];
 export interface CommissionFilter {
   search?: string;
   status?: CommissionStatus;
-  type?: CommissionType;
   clientId?: number;
   all?: boolean;
 }
 
 /**
- * Commissions (a client's project or contract) with their assignments, the
- * days or periods of each, and who works on them.
+ * Commissions (a client's job) with their assignments: what (photos, video
+ * or clips), who does it, and on which days or periods.
  */
 @Injectable()
 export class CommissionService {
@@ -84,7 +82,6 @@ export class CommissionService {
     const conditions: SQL[] = [];
     if (!filter.all) conditions.push(eq(commission.isActive, 1));
     if (filter.status) conditions.push(eq(commission.status, filter.status));
-    if (filter.type) conditions.push(eq(commission.type, filter.type));
     if (filter.clientId !== undefined) {
       conditions.push(eq(commission.clientId, filter.clientId));
     }
@@ -118,16 +115,26 @@ export class CommissionService {
     const ids = rows.map((r) => r.commission.id);
     const counts = ids.length
       ? await this.db
-          .select({ commissionId: assignment.commissionId, n: count() })
+          .select({
+            commissionId: assignment.commissionId,
+            type: assignment.type,
+            n: count(),
+          })
           .from(assignment)
           .where(inArray(assignment.commissionId, ids))
-          .groupBy(assignment.commissionId)
+          .groupBy(assignment.commissionId, assignment.type)
       : [];
-    const countOf = new Map(counts.map((c) => [c.commissionId, Number(c.n)]));
+    const countOf = (id: number) =>
+      counts
+        .filter((c) => c.commissionId === id)
+        .reduce((sum, c) => sum + Number(c.n), 0);
+    const typesOf = (id: number) =>
+      sortTypes(counts.filter((c) => c.commissionId === id).map((c) => c.type));
 
     return rows.map((row) =>
       toSummary(row.commission, row.clientName, {
-        assignmentCount: countOf.get(row.commission.id) ?? 0,
+        assignmentCount: countOf(row.commission.id),
+        assignmentTypes: typesOf(row.commission.id),
         firstStart: row.firstStart ? fromDb(String(row.firstStart)) : null,
         lastEnd: row.lastEnd ? fromDb(String(row.lastEnd)) : null,
       }),
@@ -155,6 +162,7 @@ export class CommissionService {
     return {
       ...toSummary(c, row.clientName, {
         assignmentCount: assignments.length,
+        assignmentTypes: sortTypes(assignments.map((a) => a.type)),
         firstStart: periods.length
           ? periods.map((p) => p.startAt).sort()[0]
           : null,
@@ -166,8 +174,6 @@ export class CommissionService {
           : null,
       }),
       description: c.description,
-      startsOn: c.startsOn,
-      endsOn: c.endsOn,
       createdBy:
         c.createdBy !== null && row.creatorName !== null
           ? {
@@ -186,7 +192,8 @@ export class CommissionService {
     createdBy: number,
   ): Promise<CommissionResponseDto> {
     await this.assertClient(dto.clientId);
-    for (const input of dto.assignments) await this.assertAssignment(input);
+    const assignments = dto.assignments ?? [];
+    for (const input of assignments) await this.assertAssignment(input);
     if (dto.requestId !== undefined)
       await this.assertConvertible(dto.requestId);
 
@@ -196,15 +203,13 @@ export class CommissionService {
         .values({
           ...commissionValues(dto),
           clientId: dto.clientId,
-          type: dto.type,
           title: dto.title.trim(),
           requestId: dto.requestId ?? null,
           createdBy,
         })
         .$returningId();
 
-      for (const input of dto.assignments)
-        await insertAssignment(tx, id, input);
+      for (const input of assignments) await insertAssignment(tx, id, input);
 
       if (dto.requestId !== undefined) {
         const [req] = await tx
@@ -235,7 +240,6 @@ export class CommissionService {
     await this.getById(id);
     if (dto.clientId !== undefined) await this.assertClient(dto.clientId);
     const changes = commissionValues(dto);
-    if (dto.type !== undefined) changes.type = dto.type;
     if (dto.title !== undefined) changes.title = dto.title.trim();
     if (dto.clientId !== undefined) changes.clientId = dto.clientId;
     if (Object.keys(changes).length) {
@@ -296,23 +300,13 @@ export class CommissionService {
     return this.getAssignment(id);
   }
 
-  /** Deletes an assignment; a commission keeps at least one. */
   async removeAssignment(id: number): Promise<void> {
-    const found = await this.getAssignment(id);
-    const [{ n }] = await this.db
-      .select({ n: count() })
-      .from(assignment)
-      .where(eq(assignment.commissionId, found.commissionId));
-    if (Number(n) <= 1) {
-      throw new BadRequestException(
-        'A commission needs at least one assignment: delete the commission instead',
-      );
-    }
+    await this.getAssignment(id);
     await this.db.delete(assignment).where(eq(assignment.id, id));
   }
 
-  /** The people who can work on a shoot: active accounts except clients. */
-  async crewOptions(): Promise<CrewOptionDto[]> {
+  /** Who can do an assignment: active accounts except clients. */
+  async employeeOptions(): Promise<EmployeeOptionDto[]> {
     return this.db
       .select({
         id: user.id,
@@ -321,7 +315,7 @@ export class CommissionService {
         role: user.role,
       })
       .from(user)
-      .where(and(eq(user.active, 1), inArray(user.role, CREW_ROLES)))
+      .where(and(eq(user.active, 1), inArray(user.role, EMPLOYEE_ROLES)))
       .orderBy(asc(user.name), asc(user.lastname));
   }
 
@@ -335,14 +329,20 @@ export class CommissionService {
     return all.find((a) => a.id === id)!;
   }
 
-  // Assignments with their location, periods (by time) and crew
+  // Assignments with their location, employee and periods (by time)
   private async assignmentsOf(
     commissionIds: number[],
   ): Promise<AssignmentResponseDto[]> {
     const rows = await this.db
-      .select({ assignment, location })
+      .select({
+        assignment,
+        location,
+        employeeName: user.name,
+        employeeLastname: user.lastname,
+      })
       .from(assignment)
       .leftJoin(location, eq(location.id, assignment.locationId))
+      .leftJoin(user, eq(user.id, assignment.employeeId))
       .where(inArray(assignment.commissionId, commissionIds))
       .orderBy(asc(assignment.id));
     if (!rows.length) return [];
@@ -359,54 +359,36 @@ export class CommissionService {
       )
       .orderBy(asc(assignmentPeriod.startAt), asc(assignmentPeriod.position));
 
-    const crew = periods.length
-      ? await this.db
-          .select({
-            periodId: periodCrew.periodId,
-            userId: periodCrew.userId,
-            role: periodCrew.role,
-            name: user.name,
-            lastname: user.lastname,
-          })
-          .from(periodCrew)
-          .innerJoin(user, eq(user.id, periodCrew.userId))
-          .where(
-            inArray(
-              periodCrew.periodId,
-              periods.map((p) => p.period.id),
-            ),
-          )
-          .orderBy(asc(user.name))
-      : [];
-
-    const assignments = rows.map(({ assignment: a, location: loc }) => ({
-      id: a.id,
-      commissionId: a.commissionId,
-      title: a.title,
-      description: a.description,
-      status: a.status,
-      location: loc ? toLocationResponse(loc) : null,
-      amount: a.amount === null ? null : Number(a.amount),
-      invoicedAt: a.invoicedAt ? a.invoicedAt.slice(0, 10) : null,
-      isActive: Boolean(a.isActive),
-      periods: periods
-        .filter((p) => p.period.assignmentId === a.id)
-        .map(({ period: p, location: ploc }) => ({
-          id: p.id,
-          startAt: fromDb(p.startAt),
-          endAt: fromDb(p.endAt),
-          label: p.label,
-          location: ploc ? toLocationResponse(ploc) : null,
-          crew: crew
-            .filter((c) => c.periodId === p.id)
-            .map(({ userId, role, name, lastname }) => ({
-              userId,
-              role,
-              name,
-              lastname,
-            })),
-        })),
-    }));
+    const assignments = rows.map(
+      ({ assignment: a, location: loc, ...row }) => ({
+        id: a.id,
+        commissionId: a.commissionId,
+        type: a.type,
+        title: a.title,
+        description: a.description,
+        status: a.status,
+        location: loc ? toLocationResponse(loc) : null,
+        employee:
+          a.employeeId !== null && row.employeeName !== null
+            ? {
+                id: a.employeeId,
+                name: row.employeeName,
+                lastname: row.employeeLastname ?? '',
+              }
+            : null,
+        amount: a.amount === null ? null : Number(a.amount),
+        isActive: Boolean(a.isActive),
+        periods: periods
+          .filter((p) => p.period.assignmentId === a.id)
+          .map(({ period: p, location: ploc }) => ({
+            id: p.id,
+            startAt: fromDb(p.startAt),
+            endAt: fromDb(p.endAt),
+            label: p.label,
+            location: ploc ? toLocationResponse(ploc) : null,
+          })),
+      }),
+    );
     // Assignments in the order of their first day
     return assignments.sort((x, y) =>
       (x.periods[0]?.startAt ?? '').localeCompare(y.periods[0]?.startAt ?? ''),
@@ -435,17 +417,15 @@ export class CommissionService {
       throw new ConflictException('This request was already converted');
   }
 
-  // Periods end after they start; locations and crew exist
+  // Periods end after they start; the locations and the employee exist
   private async assertAssignment(input: UpdateAssignmentDto) {
     const locationIds = new Set<number>();
-    const userIds = new Set<number>();
     if (input.locationId) locationIds.add(input.locationId);
     for (const period of input.periods ?? []) {
       if (period.endAt <= period.startAt) {
         throw new BadRequestException('A period must end after it starts');
       }
       if (period.locationId) locationIds.add(period.locationId);
-      for (const member of period.crew ?? []) userIds.add(member.userId);
     }
     if (locationIds.size) {
       const found = await this.db
@@ -456,16 +436,17 @@ export class CommissionService {
         throw new BadRequestException('Unknown location');
       }
     }
-    if (userIds.size) {
-      const found = await this.db
+    if (input.employeeId) {
+      const [found] = await this.db
         .select({ id: user.id })
         .from(user)
         .where(
-          and(inArray(user.id, [...userIds]), inArray(user.role, CREW_ROLES)),
+          and(
+            eq(user.id, input.employeeId),
+            inArray(user.role, EMPLOYEE_ROLES),
+          ),
         );
-      if (found.length !== userIds.size) {
-        throw new BadRequestException('Unknown crew member');
-      }
+      if (!found) throw new BadRequestException('Unknown employee');
     }
   }
 }
@@ -492,30 +473,16 @@ async function insertPeriods(
   assignmentId: number,
   periods: PeriodInputDto[],
 ) {
-  for (const [index, period] of periods.entries()) {
-    const [{ id }] = await tx
-      .insert(assignmentPeriod)
-      .values({
-        assignmentId,
-        startAt: toDb(period.startAt),
-        endAt: toDb(period.endAt),
-        label: text(period.label),
-        locationId: period.locationId ?? null,
-        position: index + 1,
-      })
-      .$returningId();
-    // One entry per person (the last role given wins)
-    const crew = new Map(
-      (period.crew ?? []).map((c) => [c.userId, c.role ?? 'photographer']),
-    );
-    if (crew.size) {
-      await tx
-        .insert(periodCrew)
-        .values(
-          [...crew].map(([userId, role]) => ({ periodId: id, userId, role })),
-        );
-    }
-  }
+  await tx.insert(assignmentPeriod).values(
+    periods.map((period, index) => ({
+      assignmentId,
+      startAt: toDb(period.startAt),
+      endAt: toDb(period.endAt),
+      label: text(period.label),
+      locationId: period.locationId ?? null,
+      position: index + 1,
+    })),
+  );
 }
 
 function commissionValues(
@@ -527,9 +494,6 @@ function commissionValues(
   if (dto.category !== undefined) changes.category = dto.category;
   if (dto.status !== undefined) changes.status = dto.status;
   if (dto.quoteAmount !== undefined) changes.quoteAmount = dto.quoteAmount;
-  if (dto.rateAmount !== undefined) changes.rateAmount = dto.rateAmount;
-  if (dto.startsOn !== undefined) changes.startsOn = dto.startsOn;
-  if (dto.endsOn !== undefined) changes.endsOn = dto.endsOn;
   if (dto.invoicedAt !== undefined) changes.invoicedAt = date(dto.invoicedAt);
   if (dto.isActive !== undefined) changes.isActive = dto.isActive ? 1 : 0;
   return changes;
@@ -539,15 +503,22 @@ function assignmentValues(
   dto: UpdateAssignmentDto,
 ): Partial<typeof assignment.$inferInsert> {
   const changes: Partial<typeof assignment.$inferInsert> = {};
+  if (dto.type !== undefined) changes.type = dto.type;
   if (dto.description !== undefined)
     changes.description = text(dto.description);
   if (dto.status !== undefined) changes.status = dto.status;
   if (dto.locationId !== undefined) changes.locationId = dto.locationId;
+  if (dto.employeeId !== undefined) changes.employeeId = dto.employeeId;
   if (dto.amount !== undefined) changes.amount = dto.amount;
-  if (dto.invoicedAt !== undefined) changes.invoicedAt = date(dto.invoicedAt);
   if (dto.isActive !== undefined) changes.isActive = dto.isActive ? 1 : 0;
   return changes;
 }
+
+const TYPE_ORDER: AssignmentType[] = ['photo', 'video', 'clips'];
+
+/** Each kind once, photo before video before clips. */
+const sortTypes = (types: AssignmentType[]) =>
+  TYPE_ORDER.filter((type) => types.includes(type));
 
 // A plain object with the summary's fields (it gets spread into the detail)
 type Summary = { [K in keyof CommissionSummaryDto]: CommissionSummaryDto[K] };
@@ -555,18 +526,19 @@ type Summary = { [K in keyof CommissionSummaryDto]: CommissionSummaryDto[K] };
 function toSummary(
   c: typeof commission.$inferSelect,
   clientName: string,
-  extra: Pick<Summary, 'assignmentCount' | 'firstStart' | 'lastEnd'>,
+  extra: Pick<
+    Summary,
+    'assignmentCount' | 'assignmentTypes' | 'firstStart' | 'lastEnd'
+  >,
 ): Summary {
   return {
     id: c.id,
-    type: c.type,
     title: c.title,
     category: c.category,
     status: c.status,
     client: { id: c.clientId, name: clientName },
     requestId: c.requestId,
     quoteAmount: c.quoteAmount === null ? null : Number(c.quoteAmount),
-    rateAmount: c.rateAmount === null ? null : Number(c.rateAmount),
     invoicedAt: c.invoicedAt ? c.invoicedAt.slice(0, 10) : null,
     isActive: Boolean(c.isActive),
     createdAt: c.createdAt,

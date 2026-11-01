@@ -67,7 +67,6 @@ export interface CommissionFilter {
   search?: string;
   status?: CommissionStatus;
   clientId?: number;
-  all?: boolean;
 }
 
 /**
@@ -80,7 +79,6 @@ export class CommissionService {
 
   async getAll(filter: CommissionFilter = {}): Promise<CommissionSummaryDto[]> {
     const conditions: SQL[] = [];
-    if (!filter.all) conditions.push(eq(commission.isActive, 1));
     if (filter.status) conditions.push(eq(commission.status, filter.status));
     if (filter.clientId !== undefined) {
       conditions.push(eq(commission.clientId, filter.clientId));
@@ -503,7 +501,6 @@ function commissionValues(
   if (dto.locationId !== undefined) changes.locationId = dto.locationId;
   if (dto.quoteAmount !== undefined) changes.quoteAmount = dto.quoteAmount;
   if (dto.invoicedAt !== undefined) changes.invoicedAt = date(dto.invoicedAt);
-  if (dto.isActive !== undefined) changes.isActive = dto.isActive ? 1 : 0;
   return changes;
 }
 
@@ -548,7 +545,6 @@ function toSummary(
     requestId: c.requestId,
     quoteAmount: c.quoteAmount === null ? null : Number(c.quoteAmount),
     invoicedAt: c.invoicedAt ? c.invoicedAt.slice(0, 10) : null,
-    isActive: Boolean(c.isActive),
     createdAt: c.createdAt,
     ...extra,
   };

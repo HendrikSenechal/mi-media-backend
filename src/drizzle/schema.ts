@@ -327,7 +327,6 @@ export const commission = mysqlTable(
       mode: 'number',
     }),
     invoicedAt: datetime('INVOICED_AT', { mode: 'string' }),
-    isActive: tinyint('IS_ACTIVE').default(1).notNull(),
     createdBy: bigint('CREATED_BY', { mode: 'number' }).references(
       () => user.id,
       { onDelete: 'set null', onUpdate: 'restrict' },

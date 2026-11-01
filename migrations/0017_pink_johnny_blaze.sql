@@ -1,0 +1,1 @@
+ALTER TABLE `commission` DROP COLUMN `IS_ACTIVE`;

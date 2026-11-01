@@ -41,18 +41,11 @@ export class CommissionController {
   @ApiQuery({ name: 'search', required: false })
   @ApiQuery({ name: 'status', required: false, enum: COMMISSION_STATUSES })
   @ApiQuery({ name: 'clientId', required: false, type: Number })
-  @ApiQuery({
-    name: 'all',
-    required: false,
-    example: 'true',
-    description: 'Also inactive ones',
-  })
   @Get()
   async getAll(
     @Query('search') search?: string,
     @Query('status') status?: string,
     @Query('clientId') clientId?: string,
-    @Query('all') all?: string,
   ): Promise<CommissionListResponseDto> {
     const items = await this.commissionService.getAll({
       search,
@@ -61,7 +54,6 @@ export class CommissionController {
         : undefined,
       clientId:
         clientId && /^\d+$/.test(clientId) ? Number(clientId) : undefined,
-      all: all === 'true',
     });
     return { items };
   }

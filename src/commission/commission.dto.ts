@@ -182,11 +182,6 @@ export class CommissionFieldsDto {
   @IsOptional()
   @Matches(DATE)
   invoicedAt?: string | null;
-
-  @ApiProperty({ required: false })
-  @IsOptional()
-  @IsBoolean()
-  isActive?: boolean;
 }
 
 export class CreateCommissionDto extends CommissionFieldsDto {
@@ -324,9 +319,6 @@ export class CommissionSummaryDto {
 
   @ApiProperty({ nullable: true, type: String })
   invoicedAt: string | null;
-
-  @ApiProperty()
-  isActive: boolean;
 
   @ApiProperty()
   assignmentCount: number;

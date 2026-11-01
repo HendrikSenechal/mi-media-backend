@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -6,6 +7,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  ParseFloatPipe,
   ParseIntPipe,
   Patch,
   Post,
@@ -15,6 +17,7 @@ import { ApiBearerAuth, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ClientFilter, ClientService } from './client.service';
 import {
   AddressSearchResponseDto,
+  AddressSuggestionDto,
   ClientListResponseDto,
   ClientResponseDto,
   CreateClientRequestDto,
@@ -63,6 +66,26 @@ export class ClientController {
   @Get('address-search')
   async searchAddress(@Query('q') q = ''): Promise<AddressSearchResponseDto> {
     return { items: await this.clientService.searchAddress(q) };
+  }
+
+  @ApiResponse({
+    status: 200,
+    description: 'The nearest address to a point (OpenStreetMap)',
+    type: AddressSuggestionDto,
+  })
+  @ApiResponse({ status: 400, description: 'Invalid coordinates' })
+  @ApiResponse({ status: 503, description: 'Address search not available' })
+  @ApiQuery({ name: 'lat', example: '51.0543' })
+  @ApiQuery({ name: 'lon', example: '3.7174' })
+  @Get('address-reverse')
+  async reverseAddress(
+    @Query('lat', ParseFloatPipe) lat: number,
+    @Query('lon', ParseFloatPipe) lon: number,
+  ): Promise<AddressSuggestionDto | null> {
+    if (Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+      throw new BadRequestException('Invalid coordinates');
+    }
+    return this.clientService.reverseAddress(lat, lon);
   }
 
   @ApiResponse({ status: 200, type: ClientResponseDto })

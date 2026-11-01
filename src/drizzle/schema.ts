@@ -315,6 +315,11 @@ export const commission = mysqlTable(
       .$type<CommissionStatus>()
       .default('draft')
       .notNull(),
+    // Where it happens; an assignment without its own location uses this one
+    locationId: bigint('LOCATION_ID', { mode: 'number' }).references(
+      () => location.id,
+      { onDelete: 'set null', onUpdate: 'restrict' },
+    ),
     // The quoted total
     quoteAmount: decimal('QUOTE_AMOUNT', {
       precision: 10,
@@ -338,6 +343,7 @@ export const commission = mysqlTable(
   (table) => [
     unique('idx_commission_request').on(table.requestId),
     index('idx_commission_client').on(table.clientId),
+    index('idx_commission_location').on(table.locationId),
   ],
 );
 

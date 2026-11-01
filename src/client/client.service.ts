@@ -27,6 +27,7 @@ import {
 // Address suggestions: Photon (OpenStreetMap), free and without a key, with
 // results near Gent first
 const PHOTON_URL = 'https://photon.komoot.io/api/';
+const PHOTON_REVERSE_URL = 'https://photon.komoot.io/reverse';
 const PHOTON_BIAS = { lat: '51.05', lon: '3.72' };
 const PHOTON_TIMEOUT_MS = 6000;
 const USER_AGENT = 'MircoPhoto-webapp/1.0 (+https://www.mircophoto.com)';
@@ -189,25 +190,42 @@ export class ClientService {
     params.append('layer', 'house');
     params.append('layer', 'street');
 
-    let features: PhotonFeature[];
+    const features = await this.photon(`${PHOTON_URL}?${params}`);
+    const seen = new Set<string>();
+    return features
+      .map(toSuggestion)
+      .filter((s) => (seen.has(s.label) ? false : seen.add(s.label)));
+  }
+
+  /** The nearest address to a point, keeping the point itself; null when there's none. */
+  async reverseAddress(
+    latitude: number,
+    longitude: number,
+  ): Promise<AddressSuggestionDto | null> {
+    const params = new URLSearchParams({
+      lat: String(latitude),
+      lon: String(longitude),
+      limit: '1',
+    });
+    const [feature] = await this.photon(`${PHOTON_REVERSE_URL}?${params}`);
+    if (!feature) return null;
+    return { ...toSuggestion(feature), latitude, longitude };
+  }
+
+  private async photon(url: string): Promise<PhotonFeature[]> {
     try {
-      const res = await fetch(`${PHOTON_URL}?${params}`, {
+      const res = await fetch(url, {
         headers: { 'User-Agent': USER_AGENT },
         signal: AbortSignal.timeout(PHOTON_TIMEOUT_MS),
       });
       if (!res.ok) throw new Error(`Photon answered ${res.status}`);
-      features = ((await res.json()) as { features: PhotonFeature[] }).features;
+      return ((await res.json()) as { features: PhotonFeature[] }).features;
     } catch (error) {
       this.logger.warn(`Address search failed: ${String(error)}`);
       throw new ServiceUnavailableException(
         'The address search is not available right now',
       );
     }
-
-    const seen = new Set<string>();
-    return features
-      .map(toSuggestion)
-      .filter((s) => (seen.has(s.label) ? false : seen.add(s.label)));
   }
 
   // A client with the name of whoever added it

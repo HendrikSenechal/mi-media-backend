@@ -160,6 +160,15 @@ export class CommissionFieldsDto {
   @ApiProperty({
     required: false,
     nullable: true,
+    description: 'Where it happens',
+  })
+  @IsOptional()
+  @IsInt()
+  locationId?: number | null;
+
+  @ApiProperty({
+    required: false,
+    nullable: true,
     description: 'The quoted total',
   })
   @IsOptional()
@@ -349,6 +358,9 @@ export class CommissionSummaryDto {
 export class CommissionResponseDto extends CommissionSummaryDto {
   @ApiProperty({ nullable: true, type: String })
   description: string | null;
+
+  @ApiProperty({ nullable: true, type: LocationResponseDto })
+  location: LocationResponseDto | null;
 
   @ApiProperty({ nullable: true, type: CommissionRefDto })
   createdBy: CommissionRefDto | null;

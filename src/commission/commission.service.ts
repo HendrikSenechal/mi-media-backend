@@ -148,10 +148,12 @@ export class CommissionService {
         clientName: client.name,
         creatorName: user.name,
         creatorLastname: user.lastname,
+        location,
       })
       .from(commission)
       .innerJoin(client, eq(client.id, commission.clientId))
       .leftJoin(user, eq(user.id, commission.createdBy))
+      .leftJoin(location, eq(location.id, commission.locationId))
       .where(eq(commission.id, id));
     if (!row) throw new NotFoundException('No commission with this id exists');
 
@@ -174,6 +176,7 @@ export class CommissionService {
           : null,
       }),
       description: c.description,
+      location: row.location ? toLocationResponse(row.location) : null,
       createdBy:
         c.createdBy !== null && row.creatorName !== null
           ? {
@@ -192,6 +195,7 @@ export class CommissionService {
     createdBy: number,
   ): Promise<CommissionResponseDto> {
     await this.assertClient(dto.clientId);
+    if (dto.locationId) await this.assertLocations([dto.locationId]);
     const assignments = dto.assignments ?? [];
     for (const input of assignments) await this.assertAssignment(input);
     if (dto.requestId !== undefined)
@@ -239,6 +243,7 @@ export class CommissionService {
   ): Promise<CommissionResponseDto> {
     await this.getById(id);
     if (dto.clientId !== undefined) await this.assertClient(dto.clientId);
+    if (dto.locationId) await this.assertLocations([dto.locationId]);
     const changes = commissionValues(dto);
     if (dto.title !== undefined) changes.title = dto.title.trim();
     if (dto.clientId !== undefined) changes.clientId = dto.clientId;
@@ -403,6 +408,16 @@ export class CommissionService {
     if (!found) throw new BadRequestException('No client with this id exists');
   }
 
+  private async assertLocations(ids: number[]) {
+    const found = await this.db
+      .select({ id: location.id })
+      .from(location)
+      .where(inArray(location.id, ids));
+    if (found.length !== ids.length) {
+      throw new BadRequestException('Unknown location');
+    }
+  }
+
   private async assertConvertible(requestId: number) {
     const [found] = await this.db
       .select({ id: request.id })
@@ -427,15 +442,7 @@ export class CommissionService {
       }
       if (period.locationId) locationIds.add(period.locationId);
     }
-    if (locationIds.size) {
-      const found = await this.db
-        .select({ id: location.id })
-        .from(location)
-        .where(inArray(location.id, [...locationIds]));
-      if (found.length !== locationIds.size) {
-        throw new BadRequestException('Unknown location');
-      }
-    }
+    if (locationIds.size) await this.assertLocations([...locationIds]);
     if (input.employeeId) {
       const [found] = await this.db
         .select({ id: user.id })
@@ -493,6 +500,7 @@ function commissionValues(
     changes.description = text(dto.description);
   if (dto.category !== undefined) changes.category = dto.category;
   if (dto.status !== undefined) changes.status = dto.status;
+  if (dto.locationId !== undefined) changes.locationId = dto.locationId;
   if (dto.quoteAmount !== undefined) changes.quoteAmount = dto.quoteAmount;
   if (dto.invoicedAt !== undefined) changes.invoicedAt = date(dto.invoicedAt);
   if (dto.isActive !== undefined) changes.isActive = dto.isActive ? 1 : 0;

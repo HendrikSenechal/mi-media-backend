@@ -258,6 +258,14 @@ export class CommissionService {
         year,
         revenue: total(thisYear),
         invoiced: total(thisYear.filter((a) => a.invoicedAt)),
+        // January to December, by the month an assignment starts in
+        monthly: Array.from({ length: 12 }, (_, i) =>
+          total(
+            thisYear.filter(
+              (a) => Number(String(a.firstStart).slice(5, 7)) === i + 1,
+            ),
+          ),
+        ),
       },
       upcoming: [...upcoming.values()],
     };

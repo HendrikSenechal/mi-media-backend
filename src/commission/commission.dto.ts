@@ -363,6 +363,14 @@ export class DashboardFiguresDto {
     description: 'Of that, the commissions already invoiced',
   })
   invoiced: number;
+
+  @ApiProperty({
+    type: [Number],
+    example: [0, 0, 1200, 3400, 2100, 4800, 3100, 0, 2600, 1200, 0, 0],
+    description:
+      'The revenue per month this year, January to December (by the month an assignment starts in)',
+  })
+  monthly: number[];
 }
 
 export class UpcomingCommissionDto {

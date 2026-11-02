@@ -1,0 +1,7 @@
+CREATE TABLE `baco_setting` (
+	`ID` bigint AUTO_INCREMENT NOT NULL,
+	`RESET_HOUR` tinyint NOT NULL DEFAULT 8,
+	`PRICE` decimal(8,2),
+	`UPDATED_AT` timestamp NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	CONSTRAINT `baco_setting_ID` PRIMARY KEY(`ID`)
+);

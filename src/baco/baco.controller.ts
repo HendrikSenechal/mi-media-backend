@@ -1,11 +1,13 @@
-import { Controller, Get, Post } from '@nestjs/common';
+import { Body, Controller, Get, Post, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/currentUser.decorator';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { Role } from '../common/enums';
 import { type Session } from '../types/auth';
-import { BacoCountResponseDto } from './baco.dto';
+import { BacoCountResponseDto, BacoSettingsDto } from './baco.dto';
 import { BacoService } from './baco.service';
 
-// Every signed-in account may count
+// Every signed-in account may count; only administrators change the settings
 @ApiTags('Baco')
 @ApiBearerAuth()
 @Controller('baco')
@@ -14,7 +16,7 @@ export class BacoController {
 
   @ApiResponse({
     status: 200,
-    description: 'The total and the latest clicks',
+    description: "The total, today's clicks and the months",
     type: BacoCountResponseDto,
   })
   @Get()
@@ -30,5 +32,16 @@ export class BacoController {
   @Post()
   click(@CurrentUser() current: Session): Promise<BacoCountResponseDto> {
     return this.bacoService.click(current.id);
+  }
+
+  @ApiResponse({
+    status: 200,
+    description: 'The reset hour and price, saved',
+    type: BacoSettingsDto,
+  })
+  @Put('settings')
+  @Roles(Role.ADMINISTRATOR)
+  saveSettings(@Body() dto: BacoSettingsDto): Promise<BacoSettingsDto> {
+    return this.bacoService.saveSettings(dto);
   }
 }

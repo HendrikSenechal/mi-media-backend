@@ -470,3 +470,16 @@ export const bacoClick = mysqlTable(
   },
   (table) => [index('idx_baco_click_at').on(table.clickedAt)],
 );
+
+// The Baco counter's settings (webapp, Instellingen), one row: the hour at
+// which a new day of Baco's starts, and what one costs on average. No row:
+// 8 o'clock and no price.
+export const bacoSetting = mysqlTable('baco_setting', {
+  id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+  resetHour: tinyint('RESET_HOUR').default(8).notNull(),
+  price: decimal('PRICE', { precision: 8, scale: 2, mode: 'number' }),
+  updatedAt: timestamp('UPDATED_AT', { mode: 'string' })
+    .defaultNow()
+    .onUpdateNow()
+    .notNull(),
+});

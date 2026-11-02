@@ -136,6 +136,26 @@ export class RequestClientDto {
   name: string;
 }
 
+export class RequestSuggestionDto {
+  @ApiProperty({ example: 3 })
+  id: number;
+
+  @ApiProperty({ example: 'Bakkerij Janssens' })
+  name: string;
+
+  @ApiProperty({ enum: ['company', 'private'] })
+  type: 'company' | 'private';
+
+  @ApiProperty({ nullable: true, type: String })
+  city: string | null;
+
+  @ApiProperty({
+    enum: ['vat', 'email'],
+    description: 'A company by VAT number, a private client by email',
+  })
+  matchedBy: 'vat' | 'email';
+}
+
 export class RequestResponseDto {
   @ApiProperty()
   id: number;
@@ -197,6 +217,13 @@ export class RequestResponseDto {
 
   @ApiProperty({ nullable: true, enum: ['vat', 'email', 'manual'] })
   linkedBy: 'vat' | 'email' | 'manual' | null;
+
+  @ApiProperty({
+    type: [RequestSuggestionDto],
+    description:
+      'Clients it may belong to, while it has none (only on a single request)',
+  })
+  suggestions: RequestSuggestionDto[];
 
   @ApiProperty()
   createdAt: string;

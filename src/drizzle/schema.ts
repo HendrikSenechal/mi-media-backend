@@ -211,7 +211,8 @@ export interface RequestEventDay {
 }
 
 // Requests from the website's contact form, kept next to the email. Linked to
-// a client when the VAT number (or else the email) matches one.
+// a client by hand; a company with the same VAT number or a private client
+// with the same email is suggested.
 export const request = mysqlTable(
   'request',
   {
@@ -244,7 +245,7 @@ export const request = mysqlTable(
       () => client.id,
       { onDelete: 'set null', onUpdate: 'restrict' },
     ),
-    // How it got its client: vat, email (automatic) or manual
+    // How it got its client: the suggestion by vat or email, or manual
     linkedBy: varchar('LINKED_BY', { length: 10 }).$type<
       'vat' | 'email' | 'manual'
     >(),

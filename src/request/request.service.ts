@@ -27,6 +27,7 @@ import {
   CreateRequestDto,
   RequestResponseDto,
   RequestStatus,
+  RequestSuggestionDto,
   UpdateRequestDto,
 } from './request.dto';
 
@@ -43,8 +44,6 @@ export interface RequestFilter {
   slice?: PageSlice | null;
 }
 
-type Link = { clientId: number; linkedBy: 'vat' | 'email' } | null;
-
 /** Requests from the website's contact form, linked to clients. */
 @Injectable()
 export class RequestService {
@@ -53,7 +52,7 @@ export class RequestService {
 
   constructor(@InjectDrizzle() private readonly db: DatabaseProvider) {}
 
-  /** A new request from the website; linked to a client when one matches. */
+  /** A new request from the website; a matching client is only suggested. */
   async create(dto: CreateRequestDto, visitor: string): Promise<void> {
     this.assertNotTooMany(visitor);
 
@@ -62,7 +61,6 @@ export class RequestService {
     const location = text(dto.location);
     const email = dto.email.trim().toLowerCase();
     const vatNormalized = normalizeVat(dto.vatNumber);
-    const link = await this.findClient(vatNormalized, email);
 
     await this.db.insert(request).values({
       type: location || eventDays.length ? 'booking' : 'question',
@@ -79,8 +77,6 @@ export class RequestService {
       eventDays: eventDays.length ? eventDays : null,
       page: text(dto.page),
       language: dto.lang ?? null,
-      clientId: link?.clientId ?? null,
-      linkedBy: link?.linkedBy ?? null,
     });
   }
 
@@ -126,7 +122,11 @@ export class RequestService {
   async getById(id: number): Promise<RequestResponseDto> {
     const [row] = await this.query().where(eq(request.id, id));
     if (!row) throw new NotFoundException('No request with this id exists');
-    return toResponse(row);
+    const response = toResponse(row);
+    if (row.request.clientId === null) {
+      response.suggestions = await this.suggestClients(row.request);
+    }
+    return response;
   }
 
   /** How many requests are still new (the badge in the menu). */
@@ -139,13 +139,18 @@ export class RequestService {
   }
 
   async update(id: number, dto: UpdateRequestDto): Promise<RequestResponseDto> {
-    await this.getById(id);
+    const current = await this.getById(id);
     const changes: Partial<typeof request.$inferInsert> = {};
     if (dto.status !== undefined) changes.status = dto.status;
     if (dto.clientId !== undefined) {
       if (dto.clientId !== null) await this.assertClient(dto.clientId);
       changes.clientId = dto.clientId;
-      changes.linkedBy = dto.clientId === null ? null : 'manual';
+      // Picking a suggested client keeps why it was suggested
+      changes.linkedBy =
+        dto.clientId === null
+          ? null
+          : (current.suggestions.find((c) => c.id === dto.clientId)
+              ?.matchedBy ?? 'manual');
     }
     if (Object.keys(changes).length) {
       await this.db.update(request).set(changes).where(eq(request.id, id));
@@ -160,26 +165,44 @@ export class RequestService {
 
   // The client this request belongs to: by VAT number (enterprise number),
   // else by email when exactly one client has it
-  private async findClient(
-    vatNormalized: string | null,
-    email: string,
-  ): Promise<Link> {
-    const enterpriseNumber = enterpriseNumberFromVat(vatNormalized);
-    if (enterpriseNumber) {
-      const [match] = await this.db
-        .select({ id: client.id })
-        .from(client)
-        .where(eq(client.enterpriseNumber, enterpriseNumber));
-      if (match) return { clientId: match.id, linkedBy: 'vat' };
-    }
-    const matches = await this.db
-      .select({ id: client.id })
+  // Clients this request may belong to: the company with its VAT number,
+  // and private clients with its email
+  private async suggestClients(
+    row: typeof request.$inferSelect,
+  ): Promise<RequestSuggestionDto[]> {
+    const columns = {
+      id: client.id,
+      name: client.name,
+      type: client.type,
+      city: client.city,
+    };
+    const enterpriseNumber = enterpriseNumberFromVat(row.vatNormalized);
+    const byVat = enterpriseNumber
+      ? await this.db
+          .select(columns)
+          .from(client)
+          .where(
+            and(
+              eq(client.type, 'company'),
+              eq(client.enterpriseNumber, enterpriseNumber),
+            ),
+          )
+      : [];
+    const byEmail = await this.db
+      .select(columns)
       .from(client)
-      .where(eq(client.email, email))
-      .limit(2);
-    return matches.length === 1
-      ? { clientId: matches[0].id, linkedBy: 'email' }
-      : null;
+      .where(
+        and(
+          eq(client.type, 'private'),
+          eq(sql`lower(${client.email})`, row.email.toLowerCase()),
+        ),
+      )
+      .orderBy(client.name)
+      .limit(5);
+    return [
+      ...byVat.map((c) => ({ ...c, matchedBy: 'vat' as const })),
+      ...byEmail.map((c) => ({ ...c, matchedBy: 'email' as const })),
+    ];
   }
 
   private async assertClient(id: number) {
@@ -249,5 +272,6 @@ function toResponse({
       commissionId !== null
         ? { id: commissionId, title: commissionTitle ?? '' }
         : null,
+    suggestions: [],
   };
 }

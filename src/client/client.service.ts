@@ -7,17 +7,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import {
-  and,
-  asc,
-  count,
-  eq,
-  isNull,
-  like,
-  ne,
-  or,
-  type SQL,
-} from 'drizzle-orm';
+import { and, asc, count, eq, like, ne, or, type SQL } from 'drizzle-orm';
 import {
   type DatabaseProvider,
   InjectDrizzle,
@@ -137,7 +127,6 @@ export class ClientService {
         .set({ clientId: id, linkedBy: 'manual' })
         .where(eq(request.id, dto.requestId));
     }
-    await this.linkRequests(id);
     return this.getById(id);
   }
 
@@ -153,46 +142,7 @@ export class ClientService {
     if (Object.keys(values).length) {
       await this.db.update(client).set(values).where(eq(client.id, id));
     }
-    if (values.enterpriseNumber || values.email) await this.linkRequests(id);
     return this.getById(id);
-  }
-
-  // Requests from the website without a client that belong to this one: by
-  // VAT number first, then by email (only when no other client has it)
-  private async linkRequests(id: number) {
-    const [own] = await this.db
-      .select({
-        email: client.email,
-        enterpriseNumber: client.enterpriseNumber,
-      })
-      .from(client)
-      .where(eq(client.id, id));
-    if (!own) return;
-
-    if (own.enterpriseNumber) {
-      await this.db
-        .update(request)
-        .set({ clientId: id, linkedBy: 'vat' })
-        .where(
-          and(
-            isNull(request.clientId),
-            eq(request.vatNormalized, `BE${own.enterpriseNumber}`),
-          ),
-        );
-    }
-    if (own.email) {
-      const sharing = await this.db
-        .select({ id: client.id })
-        .from(client)
-        .where(eq(client.email, own.email))
-        .limit(2);
-      if (sharing.length === 1) {
-        await this.db
-          .update(request)
-          .set({ clientId: id, linkedBy: 'email' })
-          .where(and(isNull(request.clientId), eq(request.email, own.email)));
-      }
-    }
   }
 
   async remove(id: number): Promise<void> {

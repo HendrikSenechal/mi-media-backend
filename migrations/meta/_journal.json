@@ -155,6 +155,13 @@
       "when": 1793619509941,
       "tag": "0021_commission_tracking",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "5",
+      "when": 1793639419037,
+      "tag": "0022_baco_counter",
+      "breakpoints": true
     }
   ]
 }

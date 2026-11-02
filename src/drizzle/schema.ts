@@ -453,3 +453,20 @@ export const checklistItem = mysqlTable('checklist_item', {
   checked: tinyint('CHECKED').default(0).notNull(),
   createdAt: timestamp('CREATED_AT', { mode: 'string' }).defaultNow().notNull(),
 });
+
+// Baco counter (webapp, Extra's): every click on the cocktail, when and by whom
+export const bacoClick = mysqlTable(
+  'baco_click',
+  {
+    id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+    clickedAt: timestamp('CLICKED_AT', { mode: 'string' })
+      .defaultNow()
+      .notNull(),
+    // Empty once that account is deleted
+    clickedBy: bigint('CLICKED_BY', { mode: 'number' }).references(
+      () => user.id,
+      { onDelete: 'set null', onUpdate: 'restrict' },
+    ),
+  },
+  (table) => [index('idx_baco_click_at').on(table.clickedAt)],
+);

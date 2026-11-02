@@ -26,15 +26,19 @@ import {
 import { LocationResponseDto } from '../location/location.dto';
 
 export const COMMISSION_STATUSES: CommissionStatus[] = [
-  'draft',
+  'offer',
+  'declined',
   'confirmed',
   'done',
   'cancelled',
 ];
 export const ASSIGNMENT_STATUSES: AssignmentStatus[] = [
   'planned',
-  'confirmed',
-  'done',
+  'shot',
+  'selected',
+  'edited',
+  'graded',
+  'delivered',
   'cancelled',
 ];
 export const CATEGORIES: WorkCategory[] = [
@@ -45,6 +49,14 @@ export const CATEGORIES: WorkCategory[] = [
   'other',
 ];
 export const ASSIGNMENT_TYPES: AssignmentType[] = ['photo', 'video', 'clips'];
+
+// The production steps per kind of work, in order (photos get no colour
+// grade of their own: that's part of the edit). Cancelled can come anywhere.
+export const ASSIGNMENT_STEPS: Record<AssignmentType, AssignmentStatus[]> = {
+  photo: ['planned', 'shot', 'selected', 'edited', 'delivered'],
+  video: ['planned', 'shot', 'selected', 'edited', 'graded', 'delivered'],
+  clips: ['planned', 'shot', 'selected', 'edited', 'graded', 'delivered'],
+};
 
 // Local (Belgian) date and time as planned: 2027-06-12T14:00
 const DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
@@ -150,6 +162,11 @@ export class CommissionFieldsDto {
   @IsOptional()
   @Matches(DATE)
   invoicedAt?: string | null;
+
+  @ApiProperty({ required: false, nullable: true, example: '2027-07-20' })
+  @IsOptional()
+  @Matches(DATE)
+  paidAt?: string | null;
 }
 
 export class CreateCommissionDto extends CommissionFieldsDto {
@@ -210,6 +227,17 @@ export class EmployeeDto {
   lastname: string;
 }
 
+export class AssignmentStepDto {
+  @ApiProperty({ enum: ASSIGNMENT_STATUSES })
+  step: AssignmentStatus;
+
+  @ApiProperty({
+    example: '2027-06-13T09:12',
+    description: 'When it got there (local time)',
+  })
+  reachedAt: string;
+}
+
 export class AssignmentResponseDto {
   @ApiProperty()
   id: number;
@@ -226,8 +254,17 @@ export class AssignmentResponseDto {
   @ApiProperty({ nullable: true, type: String })
   description: string | null;
 
-  @ApiProperty({ enum: ASSIGNMENT_STATUSES })
+  @ApiProperty({
+    enum: ASSIGNMENT_STATUSES,
+    description: 'Its production step, or cancelled',
+  })
   status: AssignmentStatus;
+
+  @ApiProperty({
+    type: [AssignmentStepDto],
+    description: 'Its track and trace: each step it reached, oldest first',
+  })
+  steps: AssignmentStepDto[];
 
   @ApiProperty({ nullable: true, type: EmployeeDto })
   employee: EmployeeDto | null;
@@ -274,6 +311,9 @@ export class CommissionSummaryDto {
 
   @ApiProperty({ nullable: true, type: String })
   invoicedAt: string | null;
+
+  @ApiProperty({ nullable: true, type: String })
+  paidAt: string | null;
 
   @ApiProperty()
   assignmentCount: number;

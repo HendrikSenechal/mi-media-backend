@@ -16,6 +16,7 @@ import {
   ne,
   max,
   min,
+  notInArray,
   or,
   sum,
   type SQL,
@@ -27,11 +28,13 @@ import {
 import {
   assignment,
   assignmentPeriod,
+  assignmentStep,
   client,
   commission,
   location,
   request,
   user,
+  type AssignmentStatus,
   type AssignmentType,
   type CommissionStatus,
 } from '../drizzle/schema';
@@ -40,6 +43,7 @@ import { type PageSlice } from '../common/common.dto';
 import { text } from '../client/client.format';
 import { toLocationResponse } from '../location/location.service';
 import {
+  ASSIGNMENT_STEPS,
   AssignmentInputDto,
   AssignmentResponseDto,
   CommissionResponseDto,
@@ -224,7 +228,7 @@ export class CommissionService {
         and(
           eq(assignment.employeeId, userId),
           ne(assignment.status, 'cancelled'),
-          ne(commission.status, 'cancelled'),
+          notInArray(commission.status, ['cancelled', 'declined']),
           gte(assignmentPeriod.endAt, localNow()),
         ),
       )
@@ -347,7 +351,9 @@ export class CommissionService {
         })
         .$returningId();
 
-      for (const input of assignments) await insertAssignment(tx, id, input);
+      for (const input of assignments) {
+        await insertAssignment(tx, id, input, createdBy);
+      }
 
       if (dto.requestId !== undefined) {
         const [req] = await tx
@@ -407,27 +413,41 @@ export class CommissionService {
   async addAssignment(
     commissionId: number,
     dto: AssignmentInputDto,
+    setBy: number,
   ): Promise<AssignmentResponseDto> {
     await this.getById(commissionId);
     await this.assertAssignment(dto);
-    const id = await this.db.transaction((tx) =>
-      insertAssignment(tx, commissionId, dto),
-    );
+    const id = await this.db.transaction(async (tx) => {
+      const id = await insertAssignment(tx, commissionId, dto, setBy);
+      await syncDone(tx, commissionId);
+      return id;
+    });
     return this.getAssignment(id);
   }
 
-  /** Changes an assignment; with `periods`, they replace the old ones. */
+  /**
+   * Changes an assignment; with `periods`, they replace the old ones. A new
+   * production step goes on its track and trace.
+   */
   async updateAssignment(
     id: number,
     dto: UpdateAssignmentDto,
+    setBy: number,
   ): Promise<AssignmentResponseDto> {
-    await this.getAssignment(id);
-    await this.assertAssignment(dto);
+    const found = await this.getAssignment(id);
+    // Another kind of work keeps its step only when that kind has it too
+    await this.assertAssignment(
+      { ...dto, status: dto.status ?? found.status },
+      found.type,
+    );
     await this.db.transaction(async (tx) => {
       const changes = assignmentValues(dto);
       if (dto.title !== undefined) changes.title = dto.title.trim();
       if (Object.keys(changes).length) {
         await tx.update(assignment).set(changes).where(eq(assignment.id, id));
+      }
+      if (dto.status !== undefined && dto.status !== found.status) {
+        await insertStep(tx, id, dto.status, setBy);
       }
       if (dto.periods !== undefined) {
         await tx
@@ -435,13 +455,17 @@ export class CommissionService {
           .where(eq(assignmentPeriod.assignmentId, id));
         await insertPeriods(tx, id, dto.periods);
       }
+      await syncDone(tx, found.commissionId);
     });
     return this.getAssignment(id);
   }
 
   async removeAssignment(id: number): Promise<void> {
-    await this.getAssignment(id);
-    await this.db.delete(assignment).where(eq(assignment.id, id));
+    const found = await this.getAssignment(id);
+    await this.db.transaction(async (tx) => {
+      await tx.delete(assignment).where(eq(assignment.id, id));
+      await syncDone(tx, found.commissionId);
+    });
   }
 
   /** Who can do an assignment: active accounts except clients. */
@@ -495,6 +519,17 @@ export class CommissionService {
       )
       .orderBy(asc(assignmentPeriod.startAt), asc(assignmentPeriod.position));
 
+    const steps = await this.db
+      .select()
+      .from(assignmentStep)
+      .where(
+        inArray(
+          assignmentStep.assignmentId,
+          rows.map((r) => r.assignment.id),
+        ),
+      )
+      .orderBy(asc(assignmentStep.reachedAt), asc(assignmentStep.id));
+
     const assignments = rows.map(({ assignment: a, ...row }) => ({
       id: a.id,
       commissionId: a.commissionId,
@@ -502,6 +537,9 @@ export class CommissionService {
       title: a.title,
       description: a.description,
       status: a.status,
+      steps: steps
+        .filter((s) => s.assignmentId === a.id)
+        .map((s) => ({ step: s.step, reachedAt: fromDb(s.reachedAt) })),
       employee:
         a.employeeId !== null && row.employeeName !== null
           ? {
@@ -557,8 +595,18 @@ export class CommissionService {
       throw new ConflictException('This request was already converted');
   }
 
-  // Periods end after they start; the employee exists
-  private async assertAssignment(input: UpdateAssignmentDto) {
+  // Periods end after they start; the step is one of its kind of work; the
+  // employee exists
+  private async assertAssignment(
+    input: UpdateAssignmentDto,
+    currentType?: AssignmentType,
+  ) {
+    const type = input.type ?? currentType ?? 'photo';
+    if (input.status && !stepFits(input.status, type)) {
+      throw new BadRequestException(
+        `A ${type} assignment has no ${input.status} step`,
+      );
+    }
     for (const period of input.periods ?? []) {
       if (period.endAt <= period.startAt) {
         throw new BadRequestException('A period must end after it starts');
@@ -583,6 +631,7 @@ async function insertAssignment(
   tx: Tx,
   commissionId: number,
   input: AssignmentInputDto,
+  setBy: number,
 ): Promise<number> {
   const [{ id }] = await tx
     .insert(assignment)
@@ -593,7 +642,53 @@ async function insertAssignment(
     })
     .$returningId();
   await insertPeriods(tx, id, input.periods);
+  await insertStep(tx, id, input.status ?? 'planned', setBy);
   return id;
+}
+
+// A step on the assignment's track and trace, reached now
+async function insertStep(
+  tx: Tx,
+  assignmentId: number,
+  step: AssignmentStatus,
+  setBy: number,
+) {
+  await tx
+    .insert(assignmentStep)
+    .values({ assignmentId, step, reachedAt: localNow(), setBy });
+}
+
+/** Whether a kind of work has this step (cancelled always fits). */
+const stepFits = (step: AssignmentStatus, type: AssignmentType) =>
+  step === 'cancelled' || ASSIGNMENT_STEPS[type].includes(step);
+
+/**
+ * A confirmed commission is done once all its assignments (the cancelled
+ * left aside) are delivered, and confirmed again when one no longer is.
+ */
+async function syncDone(tx: Tx, commissionId: number) {
+  const [found] = await tx
+    .select({ status: commission.status })
+    .from(commission)
+    .where(eq(commission.id, commissionId));
+  if (found?.status !== 'confirmed' && found?.status !== 'done') return;
+  const statuses = (
+    await tx
+      .select({ status: assignment.status })
+      .from(assignment)
+      .where(eq(assignment.commissionId, commissionId))
+  )
+    .map((a) => a.status)
+    .filter((status) => status !== 'cancelled');
+  const delivered =
+    statuses.length > 0 && statuses.every((status) => status === 'delivered');
+  const status = delivered ? 'done' : 'confirmed';
+  if (status !== found.status) {
+    await tx
+      .update(commission)
+      .set({ status })
+      .where(eq(commission.id, commissionId));
+  }
 }
 
 async function insertPeriods(
@@ -621,6 +716,7 @@ function commissionValues(
   if (dto.status !== undefined) changes.status = dto.status;
   if (dto.locationId !== undefined) changes.locationId = dto.locationId;
   if (dto.invoicedAt !== undefined) changes.invoicedAt = date(dto.invoicedAt);
+  if (dto.paidAt !== undefined) changes.paidAt = date(dto.paidAt);
   return changes;
 }
 
@@ -666,6 +762,7 @@ function toSummary(
     client: { id: c.clientId, name: clientName },
     requestId: c.requestId,
     invoicedAt: c.invoicedAt ? c.invoicedAt.slice(0, 10) : null,
+    paidAt: c.paidAt ? c.paidAt.slice(0, 10) : null,
     createdAt: c.createdAt,
     ...extra,
   };

@@ -290,8 +290,19 @@ export const location = mysqlTable(
   (table) => [index('idx_location_name').on(table.name)],
 );
 
-export type CommissionStatus = 'draft' | 'confirmed' | 'done' | 'cancelled';
-export type AssignmentStatus = 'planned' | 'confirmed' | 'done' | 'cancelled';
+// The agreement with the client: an offer (declined or confirmed), done once
+// every assignment is delivered, or cancelled
+export type CommissionStatus =
+  'offer' | 'declined' | 'confirmed' | 'done' | 'cancelled';
+// How far an assignment's production is (its track and trace), or cancelled
+export type AssignmentStatus =
+  | 'planned'
+  | 'shot'
+  | 'selected'
+  | 'edited'
+  | 'graded'
+  | 'delivered'
+  | 'cancelled';
 export type WorkCategory =
   'corporate' | 'event' | 'wedding' | 'nightlife' | 'other';
 export type AssignmentType = 'photo' | 'video' | 'clips';
@@ -320,14 +331,16 @@ export const commission = mysqlTable(
       .notNull(),
     status: varchar('STATUS', { length: 10 })
       .$type<CommissionStatus>()
-      .default('draft')
+      .default('offer')
       .notNull(),
     // Where it happens, for all its assignments
     locationId: bigint('LOCATION_ID', { mode: 'number' }).references(
       () => location.id,
       { onDelete: 'set null', onUpdate: 'restrict' },
     ),
+    // The payment, apart from the production: invoiced, then paid
     invoicedAt: datetime('INVOICED_AT', { mode: 'string' }),
+    paidAt: datetime('PAID_AT', { mode: 'string' }),
     createdBy: bigint('CREATED_BY', { mode: 'number' }).references(
       () => user.id,
       { onDelete: 'set null', onUpdate: 'restrict' },
@@ -408,6 +421,29 @@ export const assignmentPeriod = mysqlTable(
     index('idx_period_assignment').on(table.assignmentId),
     index('idx_period_start').on(table.startAt),
   ],
+);
+
+// When an assignment reached each production step (its track and trace),
+// in local (Belgian) time
+export const assignmentStep = mysqlTable(
+  'assignment_step',
+  {
+    id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+    assignmentId: bigint('ASSIGNMENT_ID', { mode: 'number' })
+      .notNull()
+      .references(() => assignment.id, {
+        onDelete: 'cascade',
+        onUpdate: 'restrict',
+      }),
+    step: varchar('STEP', { length: 10 }).$type<AssignmentStatus>().notNull(),
+    reachedAt: datetime('REACHED_AT', { mode: 'string' }).notNull(),
+    // Who set it
+    setBy: bigint('SET_BY', { mode: 'number' }).references(() => user.id, {
+      onDelete: 'set null',
+      onUpdate: 'restrict',
+    }),
+  },
+  (table) => [index('idx_step_assignment').on(table.assignmentId)],
 );
 
 export const checklistItem = mysqlTable('checklist_item', {

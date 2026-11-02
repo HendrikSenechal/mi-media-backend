@@ -135,8 +135,9 @@ export class CommissionController {
   addAssignment(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: AssignmentInputDto,
+    @CurrentUser() current: Session,
   ): Promise<AssignmentResponseDto> {
-    return this.commissionService.addAssignment(id, dto);
+    return this.commissionService.addAssignment(id, dto, current.id);
   }
 
   @ApiResponse({
@@ -149,8 +150,13 @@ export class CommissionController {
   updateAssignment(
     @Param('assignmentId', ParseIntPipe) assignmentId: number,
     @Body() dto: UpdateAssignmentDto,
+    @CurrentUser() current: Session,
   ): Promise<AssignmentResponseDto> {
-    return this.commissionService.updateAssignment(assignmentId, dto);
+    return this.commissionService.updateAssignment(
+      assignmentId,
+      dto,
+      current.id,
+    );
   }
 
   @ApiResponse({ status: 204, description: 'Deleted' })

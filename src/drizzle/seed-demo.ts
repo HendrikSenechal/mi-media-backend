@@ -13,11 +13,14 @@ import * as mysql from 'mysql2/promise';
 import {
   assignment,
   assignmentPeriod,
+  assignmentStep,
   client,
   commission,
   location,
   request,
   user,
+  type AssignmentStatus,
+  type CommissionStatus,
   type RequestEventDay,
 } from './schema';
 import { Role } from '../common/enums';
@@ -487,7 +490,7 @@ type AssignmentSeed = {
   type: 'photo' | 'video' | 'clips';
   title: string;
   description?: string;
-  status: 'planned' | 'confirmed' | 'done' | 'cancelled';
+  status: AssignmentStatus;
   // Done by the team's first member (the admin), or nobody yet
   staffed?: boolean;
   amount?: number;
@@ -500,7 +503,7 @@ type CommissionSeed = {
   title: string;
   description?: string;
   category: 'corporate' | 'event' | 'wedding' | 'nightlife' | 'other';
-  status: 'draft' | 'confirmed' | 'done' | 'cancelled';
+  status: CommissionStatus;
   assignments: AssignmentSeed[];
 };
 
@@ -518,7 +521,7 @@ const COMMISSIONS: CommissionSeed[] = [
       {
         type: 'photo',
         title: 'Foto’s congres',
-        status: 'confirmed',
+        status: 'planned',
         staffed: true,
         amount: 1950,
         periods: [
@@ -550,7 +553,7 @@ const COMMISSIONS: CommissionSeed[] = [
     description:
       'Verlovingsshoot in het voorjaar, daarna de volledige trouwdag.',
     category: 'wedding',
-    status: 'draft',
+    status: 'offer',
     assignments: [
       {
         type: 'photo',
@@ -604,7 +607,7 @@ const COMMISSIONS: CommissionSeed[] = [
       {
         type: 'photo',
         title: 'Clubnacht oktober',
-        status: 'done',
+        status: 'delivered',
         staffed: true,
         amount: 350,
         periods: [{ start: [-25, '23:00'], end: [-24, '03:00'] }],
@@ -612,7 +615,7 @@ const COMMISSIONS: CommissionSeed[] = [
       {
         type: 'photo',
         title: 'Clubnacht november',
-        status: 'confirmed',
+        status: 'planned',
         staffed: true,
         amount: 350,
         periods: [{ start: [9, '23:00'], end: [10, '03:00'] }],
@@ -634,7 +637,7 @@ const COMMISSIONS: CommissionSeed[] = [
     description:
       'Keynote, demo’s en receptie. Offerte verstuurd, nog geen antwoord.',
     category: 'corporate',
-    status: 'draft',
+    status: 'offer',
     assignments: [
       {
         type: 'photo',
@@ -707,7 +710,13 @@ const CATEGORIES = [
   'nightlife',
   'other',
 ] as const;
-const STATUSES = ['draft', 'confirmed', 'done', 'cancelled'] as const;
+const STATUSES = [
+  'offer',
+  'confirmed',
+  'done',
+  'cancelled',
+  'declined',
+] as const;
 const pick = <T>(list: readonly T[], i: number) => list[i % list.length];
 
 for (let i = 0; i < BULK; i++) {
@@ -897,6 +906,13 @@ async function main() {
           position: index + 1,
         })),
       );
+      // Its track and trace: planned yesterday, a later step after the shoot
+      await db.insert(assignmentStep).values({
+        assignmentId,
+        step: a.status,
+        reachedAt:
+          a.status === 'planned' ? at(-1, '09:00') : at(...a.periods[0].end),
+      });
     }
   }
 

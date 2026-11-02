@@ -20,6 +20,7 @@ import {
   CommissionListResponseDto,
   CommissionResponseDto,
   CreateCommissionDto,
+  DashboardResponseDto,
   EmployeeOptionListDto,
   UpdateAssignmentDto,
   UpdateCommissionDto,
@@ -60,6 +61,24 @@ export class CommissionController {
         clientId && /^\d+$/.test(clientId) ? Number(clientId) : undefined,
       slice: pageSlice(page, limit),
     });
+  }
+
+  // Every signed-in role, for now (the figures too)
+  @ApiResponse({
+    status: 200,
+    description: "This year's figures and the coming commissions you work on",
+    type: DashboardResponseDto,
+  })
+  @Roles(
+    Role.ADMINISTRATOR,
+    Role.MANAGER,
+    Role.EDITOR,
+    Role.EMPLOYEE,
+    Role.CLIENT,
+  )
+  @Get('dashboard')
+  dashboard(@CurrentUser() current: Session): Promise<DashboardResponseDto> {
+    return this.commissionService.dashboard(current.id);
   }
 
   // Declared before GET :id, so "employees" isn't parsed as an id

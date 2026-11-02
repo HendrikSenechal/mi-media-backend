@@ -10,8 +10,10 @@ import {
   count,
   desc,
   eq,
+  gte,
   inArray,
   like,
+  ne,
   max,
   min,
   or,
@@ -43,6 +45,7 @@ import {
   CommissionResponseDto,
   CommissionSummaryDto,
   CreateCommissionDto,
+  DashboardResponseDto,
   EmployeeOptionDto,
   PeriodInputDto,
   UpdateAssignmentDto,
@@ -62,6 +65,12 @@ const toDb = (value: string) => `${value.replace('T', ' ')}:00`;
 const fromDb = (value: string) => value.slice(0, 16).replace(' ', 'T');
 const date = (value: string | null | undefined) =>
   value ? `${value} 00:00:00` : null;
+
+// Now in Belgian time, as the periods are stored ("2027-06-12 14:00:00")
+const localNow = () =>
+  new Date()
+    .toLocaleString('sv-SE', { timeZone: 'Europe/Brussels' })
+    .slice(0, 19);
 
 type Tx = Parameters<Parameters<DatabaseProvider['transaction']>[0]>[0];
 
@@ -161,6 +170,97 @@ export class CommissionService {
       }),
     );
     return { items, total: Number(total) };
+  }
+
+  /**
+   * The dashboard: this year's figures, and the coming commissions
+   * `userId` works on (an assignment of theirs with a day still to come).
+   */
+  async dashboard(userId: number): Promise<DashboardResponseDto> {
+    const year = Number(localNow().slice(0, 4));
+
+    // Each assignment once, with the start of its first day
+    const priced = await this.db
+      .select({
+        amount: assignment.amount,
+        invoicedAt: commission.invoicedAt,
+        firstStart: min(assignmentPeriod.startAt),
+      })
+      .from(assignment)
+      .innerJoin(commission, eq(commission.id, assignment.commissionId))
+      .innerJoin(
+        assignmentPeriod,
+        eq(assignmentPeriod.assignmentId, assignment.id),
+      )
+      .where(
+        and(
+          inArray(commission.status, ['confirmed', 'done']),
+          ne(assignment.status, 'cancelled'),
+        ),
+      )
+      .groupBy(assignment.id);
+    const thisYear = priced.filter(
+      (a) => a.firstStart && String(a.firstStart).startsWith(String(year)),
+    );
+    const total = (rows: typeof thisYear) =>
+      rows.reduce((sum, a) => sum + Number(a.amount ?? 0), 0);
+
+    // Their days still to come, soonest first
+    const periods = await this.db
+      .select({
+        commission,
+        clientName: client.name,
+        city: location.city,
+        type: assignment.type,
+        startAt: assignmentPeriod.startAt,
+        endAt: assignmentPeriod.endAt,
+      })
+      .from(assignmentPeriod)
+      .innerJoin(assignment, eq(assignment.id, assignmentPeriod.assignmentId))
+      .innerJoin(commission, eq(commission.id, assignment.commissionId))
+      .innerJoin(client, eq(client.id, commission.clientId))
+      .leftJoin(location, eq(location.id, commission.locationId))
+      .where(
+        and(
+          eq(assignment.employeeId, userId),
+          ne(assignment.status, 'cancelled'),
+          ne(commission.status, 'cancelled'),
+          gte(assignmentPeriod.endAt, localNow()),
+        ),
+      )
+      .orderBy(asc(assignmentPeriod.startAt));
+
+    const upcoming = new Map<
+      number,
+      DashboardResponseDto['upcoming'][number]
+    >();
+    for (const row of periods) {
+      const c = row.commission;
+      const item = upcoming.get(c.id);
+      if (item) {
+        item.types = sortTypes([...item.types, row.type]);
+        continue;
+      }
+      upcoming.set(c.id, {
+        id: c.id,
+        title: c.title,
+        status: c.status,
+        client: { id: c.clientId, name: row.clientName },
+        city: row.city,
+        types: [row.type],
+        nextStart: fromDb(String(row.startAt)),
+        nextEnd: fromDb(String(row.endAt)),
+      });
+    }
+
+    return {
+      figures: {
+        year,
+        revenue: total(thisYear),
+        invoiced: total(thisYear.filter((a) => a.invoicedAt)),
+      },
+      upcoming: [...upcoming.values()],
+    };
   }
 
   async getById(id: number): Promise<CommissionResponseDto> {

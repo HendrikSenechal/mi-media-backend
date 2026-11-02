@@ -346,3 +346,66 @@ export class EmployeeOptionListDto {
   @ApiProperty({ type: [EmployeeOptionDto] })
   items: EmployeeOptionDto[];
 }
+
+export class DashboardFiguresDto {
+  @ApiProperty({ example: 2026 })
+  year: number;
+
+  @ApiProperty({
+    example: 18400,
+    description:
+      "The prices of this year's assignments in confirmed or finished commissions",
+  })
+  revenue: number;
+
+  @ApiProperty({
+    example: 6200,
+    description: 'Of that, the commissions already invoiced',
+  })
+  invoiced: number;
+}
+
+export class UpcomingCommissionDto {
+  @ApiProperty()
+  id: number;
+
+  @ApiProperty()
+  title: string;
+
+  @ApiProperty({ enum: COMMISSION_STATUSES })
+  status: CommissionStatus;
+
+  @ApiProperty({ type: CommissionRefDto })
+  client: CommissionRefDto;
+
+  @ApiProperty({ nullable: true, type: String, example: 'Gent' })
+  city: string | null;
+
+  @ApiProperty({
+    enum: ASSIGNMENT_TYPES,
+    isArray: true,
+    description: 'What you do in it',
+  })
+  types: AssignmentType[];
+
+  @ApiProperty({
+    example: '2027-06-12T14:00',
+    description: 'When your next day or period in it starts',
+  })
+  nextStart: string;
+
+  @ApiProperty({ example: '2027-06-12T23:00' })
+  nextEnd: string;
+}
+
+export class DashboardResponseDto {
+  @ApiProperty({ type: DashboardFiguresDto })
+  figures: DashboardFiguresDto;
+
+  @ApiProperty({
+    type: UpcomingCommissionDto,
+    isArray: true,
+    description: 'The coming commissions you work on, soonest first',
+  })
+  upcoming: UpcomingCommissionDto[];
+}

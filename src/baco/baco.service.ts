@@ -1,4 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { and, count, desc, eq, gte, lt } from 'drizzle-orm';
 import {
   type DatabaseProvider,
@@ -94,10 +98,12 @@ export class BacoService {
       todayFrom,
       year,
       monthly: await this.monthly(year),
-      recent: rows.map(({ id, clickedAt, name, lastname }) => ({
-        id,
-        clickedAt,
-        clickedBy: name ? [name, lastname].filter(Boolean).join(' ') : null,
+      recent: rows.map((row) => ({
+        id: row.id,
+        clickedAt: row.clickedAt,
+        clickedBy: row.name
+          ? [row.name, row.lastname].filter(Boolean).join(' ')
+          : null,
       })),
     };
   }
@@ -157,6 +163,22 @@ export class BacoService {
   /** One more Baco, now, by this account. */
   async click(userId: number): Promise<BacoCountResponseDto> {
     await this.db.insert(bacoClick).values({ clickedBy: userId });
+    return this.get();
+  }
+
+  /** Takes back one of today's Baco's, whoever counted it. */
+  async remove(id: number): Promise<BacoCountResponseDto> {
+    const [row] = await this.db
+      .select({ clickedAt: bacoClick.clickedAt })
+      .from(bacoClick)
+      .where(eq(bacoClick.id, id));
+    if (!row) throw new NotFoundException('Baco not found');
+    const { resetHour } = await this.getSettings();
+    const todayFrom = toUtcText(dayStart(new Date(), resetHour));
+    if (row.clickedAt < todayFrom) {
+      throw new ForbiddenException("Only today's Baco's can be removed");
+    }
+    await this.db.delete(bacoClick).where(eq(bacoClick.id, id));
     return this.get();
   }
 }

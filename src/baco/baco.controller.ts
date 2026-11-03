@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Post, Put } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseIntPipe,
+  Post,
+  Put,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/currentUser.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -32,6 +41,21 @@ export class BacoController {
   @Post()
   click(@CurrentUser() current: Session): Promise<BacoCountResponseDto> {
     return this.bacoService.click(current.id);
+  }
+
+  @ApiResponse({
+    status: 200,
+    description: 'That Baco taken back',
+    type: BacoCountResponseDto,
+  })
+  @ApiResponse({
+    status: 403,
+    description: "Not one of today's",
+  })
+  @ApiResponse({ status: 404, description: 'Baco not found' })
+  @Delete(':id')
+  remove(@Param('id', ParseIntPipe) id: number): Promise<BacoCountResponseDto> {
+    return this.bacoService.remove(id);
   }
 
   @ApiResponse({

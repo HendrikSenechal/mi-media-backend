@@ -33,6 +33,7 @@ import {
   assignmentStep,
   client,
   commission,
+  cost,
   location,
   request,
   user,
@@ -269,6 +270,19 @@ export class CommissionService {
     const total = (rows: typeof thisYear) =>
       rows.reduce((sum, a) => sum + Number(a.amount ?? 0), 0);
 
+    // This year's costs, by their day
+    const costs = await this.db
+      .select({ date: cost.date, amount: cost.amount })
+      .from(cost)
+      .where(
+        and(
+          gte(cost.date, `${year}-01-01`),
+          lt(cost.date, `${year + 1}-01-01`),
+        ),
+      );
+    const costTotal = (rows: typeof costs) =>
+      rows.reduce((sum, c) => sum + Number(c.amount), 0);
+
     // Their days still to come, soonest first
     const periods = await this.db
       .select({
@@ -329,6 +343,10 @@ export class CommissionService {
               (a) => Number(String(a.firstStart).slice(5, 7)) === i + 1,
             ),
           ),
+        ),
+        costs: costTotal(costs),
+        monthlyCosts: Array.from({ length: 12 }, (_, i) =>
+          costTotal(costs.filter((c) => Number(c.date.slice(5, 7)) === i + 1)),
         ),
       },
       upcoming: [...upcoming.values()],

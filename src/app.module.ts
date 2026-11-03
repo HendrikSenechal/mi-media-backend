@@ -16,6 +16,7 @@ import { PageTextModule } from './page-text/page-text.module';
 import { PageListModule } from './page-list/page-list.module';
 import { ChecklistModule } from './checklist/checklist.module';
 import { BacoModule } from './baco/baco.module';
+import { CostModule } from './cost/cost.module';
 import { AiModule } from './ai/ai.module';
 import { StatusModule } from './status/status.module';
 import { ClientModule } from './client/client.module';
@@ -45,6 +46,7 @@ import { RolesGuard } from './auth/guards/roles.guard';
     PageListModule,
     ChecklistModule,
     BacoModule,
+    CostModule,
     AiModule,
     StatusModule,
     ClientModule,

@@ -4,6 +4,7 @@ import {
   varchar,
   int,
   bigint,
+  date,
   datetime,
   decimal,
   timestamp,
@@ -483,3 +484,44 @@ export const bacoSetting = mysqlTable('baco_setting', {
     .onUpdateNow()
     .notNull(),
 });
+
+// What the work costs (webapp, Werk > Kosten): one expense on its day, of a
+// kind, and the commission it was for (if any)
+export type CostCategory =
+  'equipment' | 'travel' | 'software' | 'subcontracting' | 'other';
+export const cost = mysqlTable(
+  'cost',
+  {
+    id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+    date: date('DATE', { mode: 'string' }).notNull(),
+    description: varchar('DESCRIPTION', { length: 255 }).notNull(),
+    category: varchar('CATEGORY', { length: 20 })
+      .$type<CostCategory>()
+      .default('other')
+      .notNull(),
+    amount: decimal('AMOUNT', {
+      precision: 10,
+      scale: 2,
+      mode: 'number',
+    }).notNull(),
+    commissionId: bigint('COMMISSION_ID', { mode: 'number' }).references(
+      () => commission.id,
+      { onDelete: 'set null', onUpdate: 'restrict' },
+    ),
+    createdBy: bigint('CREATED_BY', { mode: 'number' }).references(
+      () => user.id,
+      { onDelete: 'set null', onUpdate: 'restrict' },
+    ),
+    createdAt: timestamp('CREATED_AT', { mode: 'string' })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp('UPDATED_AT', { mode: 'string' })
+      .defaultNow()
+      .onUpdateNow()
+      .notNull(),
+  },
+  (table) => [
+    index('idx_cost_date').on(table.date),
+    index('idx_cost_commission').on(table.commissionId),
+  ],
+);

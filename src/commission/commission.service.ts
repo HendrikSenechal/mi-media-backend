@@ -10,9 +10,11 @@ import {
   count,
   desc,
   eq,
+  gt,
   gte,
   inArray,
   like,
+  lt,
   ne,
   max,
   min,
@@ -46,6 +48,7 @@ import {
   ASSIGNMENT_STEPS,
   AssignmentInputDto,
   AssignmentResponseDto,
+  CalendarItemDto,
   CommissionResponseDto,
   CommissionSummaryDto,
   CreateCommissionDto,
@@ -69,6 +72,13 @@ const toDb = (value: string) => `${value.replace('T', ' ')}:00`;
 const fromDb = (value: string) => value.slice(0, 16).replace(' ', 'T');
 const date = (value: string | null | undefined) =>
   value ? `${value} 00:00:00` : null;
+
+// The day after "2027-06-30": "2027-07-01"
+const addDay = (day: string) => {
+  const next = new Date(`${day}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  return next.toISOString().slice(0, 10);
+};
 
 // Now in Belgian time, as the periods are stored ("2027-06-12 14:00:00")
 const localNow = () =>
@@ -174,6 +184,56 @@ export class CommissionService {
       }),
     );
     return { items, total: Number(total) };
+  }
+
+  /**
+   * The calendar: every assignment's period that overlaps the days `from`
+   * to `to` ("2027-06-01", both included), with its commission.
+   */
+  async calendar(from: string, to: string): Promise<CalendarItemDto[]> {
+    const rows = await this.db
+      .select({
+        id: assignmentPeriod.id,
+        startAt: assignmentPeriod.startAt,
+        endAt: assignmentPeriod.endAt,
+        assignmentType: assignment.type,
+        assignmentTitle: assignment.title,
+        employeeName: user.name,
+        employeeLastname: user.lastname,
+        commissionId: commission.id,
+        commissionTitle: commission.title,
+        category: commission.category,
+        status: commission.status,
+        clientName: client.name,
+      })
+      .from(assignmentPeriod)
+      .innerJoin(assignment, eq(assignment.id, assignmentPeriod.assignmentId))
+      .innerJoin(commission, eq(commission.id, assignment.commissionId))
+      .innerJoin(client, eq(client.id, commission.clientId))
+      .leftJoin(user, eq(user.id, assignment.employeeId))
+      .where(
+        and(
+          lt(assignmentPeriod.startAt, `${addDay(to)} 00:00:00`),
+          gt(assignmentPeriod.endAt, `${from} 00:00:00`),
+        ),
+      )
+      .orderBy(asc(assignmentPeriod.startAt), asc(assignmentPeriod.id));
+
+    return rows.map((row) => ({
+      id: row.id,
+      commissionId: row.commissionId,
+      commissionTitle: row.commissionTitle,
+      clientName: row.clientName,
+      category: row.category,
+      status: row.status,
+      assignmentType: row.assignmentType,
+      assignmentTitle: row.assignmentTitle,
+      employee: row.employeeName
+        ? [row.employeeName, row.employeeLastname].filter(Boolean).join(' ')
+        : null,
+      startAt: fromDb(String(row.startAt)),
+      endAt: fromDb(String(row.endAt)),
+    }));
   }
 
   /**

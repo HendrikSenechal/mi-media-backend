@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -17,6 +18,7 @@ import {
   AssignmentInputDto,
   AssignmentResponseDto,
   COMMISSION_STATUSES,
+  CalendarResponseDto,
   CommissionListResponseDto,
   CommissionResponseDto,
   CreateCommissionDto,
@@ -61,6 +63,25 @@ export class CommissionController {
         clientId && /^\d+$/.test(clientId) ? Number(clientId) : undefined,
       slice: pageSlice(page, limit),
     });
+  }
+
+  @ApiResponse({
+    status: 200,
+    description: 'The assignments planned on those days, for the calendar',
+    type: CalendarResponseDto,
+  })
+  @ApiQuery({ name: 'from', example: '2027-06-01' })
+  @ApiQuery({ name: 'to', example: '2027-06-30', description: 'Included' })
+  @Get('calendar')
+  async calendar(
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ): Promise<CalendarResponseDto> {
+    const day = /^\d{4}-\d{2}-\d{2}$/;
+    if (!from || !to || !day.test(from) || !day.test(to) || to < from) {
+      throw new BadRequestException('from and to are days, from first');
+    }
+    return { items: await this.commissionService.calendar(from, to) };
   }
 
   // Every signed-in role, for now (the figures too)

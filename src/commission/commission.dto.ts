@@ -457,3 +457,46 @@ export class DashboardResponseDto {
   })
   upcoming: UpcomingCommissionDto[];
 }
+
+export class CalendarItemDto {
+  @ApiProperty({ example: 311, description: 'The period' })
+  id: number;
+
+  @ApiProperty({ example: 42 })
+  commissionId: number;
+
+  @ApiProperty({ example: 'Wedding Lotte & Pieter' })
+  commissionTitle: string;
+
+  @ApiProperty({ example: 'Lotte Janssens' })
+  clientName: string;
+
+  @ApiProperty({ enum: CATEGORIES })
+  category: WorkCategory;
+
+  @ApiProperty({ enum: COMMISSION_STATUSES })
+  status: CommissionStatus;
+
+  @ApiProperty({ enum: ASSIGNMENT_TYPES })
+  assignmentType: AssignmentType;
+
+  @ApiProperty({ example: 'Ceremony and reception' })
+  assignmentTitle: string;
+
+  @ApiProperty({ nullable: true, type: String, example: 'Mirco Buyls' })
+  employee: string | null;
+
+  @ApiProperty({ example: '2027-06-12T14:00', description: 'Local time' })
+  startAt: string;
+
+  @ApiProperty({ example: '2027-06-12T23:30', description: 'Local time' })
+  endAt: string;
+}
+
+export class CalendarResponseDto {
+  @ApiProperty({
+    type: [CalendarItemDto],
+    description: 'Every period that overlaps the days asked for, by start',
+  })
+  items: CalendarItemDto[];
+}

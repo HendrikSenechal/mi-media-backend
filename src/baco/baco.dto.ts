@@ -57,13 +57,23 @@ export class BacoCountResponseDto extends BacoSettingsDto {
   })
   todayFrom: string;
 
-  @ApiProperty({ example: 2026 })
+  @ApiProperty({ example: 2026, description: "Today's year" })
   year: number;
+
+  @ApiProperty({ example: 1240, description: "That year's Baco's" })
+  yearCount: number;
+
+  @ApiProperty({
+    example: '2025-11-04',
+    description: 'The first day in `daily`',
+  })
+  dailyFrom: string;
 
   @ApiProperty({
     type: [Number],
-    example: [0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 12, 3],
-    description: "This year's Baco's per month, January first (Belgian time)",
+    example: [0, 2, 5, 0],
+    description:
+      "The past year's Baco's per day, today last (365 days); a day starts at the reset hour (Belgian time)",
   })
-  monthly: number[];
+  daily: number[];
 }

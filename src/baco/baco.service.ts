@@ -14,19 +14,11 @@ import { BacoCountResponseDto, BacoSettingsDto } from './baco.dto';
 // Without saved settings: a new day at 8 o'clock, and no price
 const DEFAULTS: BacoSettingsDto = { resetHour: 8, price: null };
 
-// The months are counted in Belgian time; the clicks are stored in UTC
+// The days are counted in Belgian time; the clicks are stored in UTC
 const TIME_ZONE = 'Europe/Brussels';
-const localYearMonth = new Intl.DateTimeFormat('en-CA', {
-  timeZone: TIME_ZONE,
-  year: 'numeric',
-  month: 'numeric',
-});
-function yearAndMonth(date: Date): [number, number] {
-  const parts = localYearMonth.formatToParts(date);
-  const part = (type: string) =>
-    Number(parts.find((p) => p.type === type)?.value);
-  return [part('year'), part('month') - 1];
-}
+const DAY = 24 * 60 * 60 * 1000;
+// The chart's days: the past year, today included
+const PAST_DAYS = 365;
 const localTime = new Intl.DateTimeFormat('en-CA', {
   timeZone: TIME_ZONE,
   year: 'numeric',
@@ -61,6 +53,15 @@ function dayStart(now: Date, resetHour: number): Date {
   // Back from Belgian time to UTC, with the offset at that moment
   return new Date(start - (asLocalUtc(new Date(start)) - start));
 }
+// The Baco day a moment belongs to, as midnight UTC of that date: a day
+// runs from resetHour o'clock in Belgium to the next (a Baco at 2 at night
+// still counts for the evening before)
+function bacoDay(date: Date, resetHour: number): Date {
+  const local = new Date(asLocalUtc(date) - resetHour * 60 * 60 * 1000);
+  return new Date(
+    Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()),
+  );
+}
 // "2026-01-01 00:00:00", as the database writes its UTC timestamps
 const toUtcText = (date: Date) =>
   date.toISOString().slice(0, 19).replace('T', ' ');
@@ -89,7 +90,12 @@ export class BacoService {
       .where(gte(bacoClick.clickedAt, todayFrom))
       .orderBy(desc(bacoClick.id));
 
-    const [year] = yearAndMonth(new Date());
+    const today = bacoDay(new Date(), settings.resetHour);
+    const year = today.getUTCFullYear();
+    // The past year: today and the 364 days before it
+    const first = new Date(today.getTime() - (PAST_DAYS - 1) * DAY);
+    const thisYear = new Date(Date.UTC(year, 0, 1));
+    const daysThisYear = (Date.UTC(year + 1, 0, 1) - thisYear.getTime()) / DAY;
     return {
       resetHour: settings.resetHour,
       price: settings.price,
@@ -97,7 +103,11 @@ export class BacoService {
       today: rows.length,
       todayFrom,
       year,
-      monthly: await this.monthly(year),
+      yearCount: (
+        await this.perDay(thisYear, daysThisYear, settings.resetHour)
+      ).reduce((sum, n) => sum + n, 0),
+      dailyFrom: first.toISOString().slice(0, 10),
+      daily: await this.perDay(first, PAST_DAYS, settings.resetHour),
       recent: rows.map((row) => ({
         id: row.id,
         clickedAt: row.clickedAt,
@@ -108,12 +118,16 @@ export class BacoService {
     };
   }
 
-  // The year's clicks per month. A day extra on both sides covers the
-  // hours between UTC and Belgian time; those are sorted out per click.
-  private async monthly(year: number): Promise<number[]> {
-    const day = 24 * 60 * 60 * 1000;
-    const from = new Date(Date.UTC(year, 0, 1) - day);
-    const to = new Date(Date.UTC(year + 1, 0, 1) + day);
+  // The clicks per Baco day for `days` days from `first` (midnight UTC of
+  // that date). A day or two extra on both sides covers the hours between
+  // UTC, Belgian time and the reset hour; those are sorted out per click.
+  private async perDay(
+    first: Date,
+    days: number,
+    resetHour: number,
+  ): Promise<number[]> {
+    const from = new Date(first.getTime() - DAY);
+    const to = new Date(first.getTime() + (days + 2) * DAY);
     const rows = await this.db
       .select({ clickedAt: bacoClick.clickedAt })
       .from(bacoClick)
@@ -124,14 +138,16 @@ export class BacoService {
         ),
       );
 
-    const months = Array<number>(12).fill(0);
+    const counts = Array<number>(days).fill(0);
     for (const { clickedAt } of rows) {
-      const [clickYear, month] = yearAndMonth(
+      const day = bacoDay(
         new Date(`${clickedAt.replace(' ', 'T')}Z`),
+        resetHour,
       );
-      if (clickYear === year) months[month] += 1;
+      const index = (day.getTime() - first.getTime()) / DAY;
+      if (index >= 0 && index < days) counts[index] += 1;
     }
-    return months;
+    return counts;
   }
 
   async getSettings(): Promise<BacoSettingsDto> {

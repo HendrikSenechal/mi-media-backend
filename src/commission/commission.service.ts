@@ -20,6 +20,7 @@ import {
   min,
   notInArray,
   or,
+  sql,
   sum,
   type SQL,
 } from 'drizzle-orm';
@@ -94,6 +95,8 @@ export interface CommissionFilter {
   search?: string;
   status?: CommissionStatus;
   clientId?: number;
+  // A day (2026-11-03): the commissions that take place nearest to it first
+  near?: string;
   // One page; without it, all of them
   slice?: PageSlice | null;
 }
@@ -139,7 +142,17 @@ export class CommissionService {
       )
       .where(where)
       .groupBy(commission.id)
-      .orderBy(desc(commission.createdAt), desc(commission.id))
+      .orderBy(
+        ...(filter.near
+          ? [
+              // Without days last; the rest by how far their first day is
+              sql`MIN(${assignmentPeriod.startAt}) IS NULL`,
+              sql`ABS(DATEDIFF(MIN(${assignmentPeriod.startAt}), ${filter.near}))`,
+            ]
+          : []),
+        desc(commission.createdAt),
+        desc(commission.id),
+      )
       .$dynamic();
     if (filter.slice) {
       query.limit(filter.slice.limit).offset(filter.slice.offset);

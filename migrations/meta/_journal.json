@@ -183,6 +183,13 @@
       "when": 1793833162857,
       "tag": "0025_suppliers",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "5",
+      "when": 1793886746632,
+      "tag": "0026_cost_receipts",
+      "breakpoints": true
     }
   ]
 }

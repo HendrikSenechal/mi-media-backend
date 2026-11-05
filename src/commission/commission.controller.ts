@@ -51,6 +51,7 @@ export class CommissionController {
     @Query('search') search?: string,
     @Query('status') status?: string,
     @Query('clientId') clientId?: string,
+    @Query('near') near?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ): Promise<CommissionListResponseDto> {
@@ -61,6 +62,7 @@ export class CommissionController {
         : undefined,
       clientId:
         clientId && /^\d+$/.test(clientId) ? Number(clientId) : undefined,
+      near: near && /^\d{4}-\d{2}-\d{2}$/.test(near) ? near : undefined,
       slice: pageSlice(page, limit),
     });
   }

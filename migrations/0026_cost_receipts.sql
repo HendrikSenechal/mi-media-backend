@@ -1,0 +1,2 @@
+ALTER TABLE `cost` ADD `RECEIPT_MEDIA_ID` bigint;--> statement-breakpoint
+ALTER TABLE `cost` ADD CONSTRAINT `cost_RECEIPT_MEDIA_ID_media_ID_fk` FOREIGN KEY (`RECEIPT_MEDIA_ID`) REFERENCES `media`(`ID`) ON DELETE set null ON UPDATE restrict;

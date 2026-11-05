@@ -542,6 +542,11 @@ export const cost = mysqlTable(
       { onDelete: 'set null', onUpdate: 'restrict' },
     ),
     remarks: text('REMARKS'),
+    // The receipt or invoice itself (an image or a PDF)
+    receiptMediaId: bigint('RECEIPT_MEDIA_ID', { mode: 'number' }).references(
+      () => media.id,
+      { onDelete: 'set null', onUpdate: 'restrict' },
+    ),
     createdBy: bigint('CREATED_BY', { mode: 'number' }).references(
       () => user.id,
       { onDelete: 'set null', onUpdate: 'restrict' },

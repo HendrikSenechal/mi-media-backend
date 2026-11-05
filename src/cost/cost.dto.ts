@@ -45,6 +45,20 @@ export class CostRefDto {
   name: string;
 }
 
+export class CostReceiptDto {
+  @ApiProperty({ example: 12 })
+  id: number;
+
+  @ApiProperty({ description: 'Where the file can be opened' })
+  url: string;
+
+  @ApiProperty({ example: 'factuur-kamera-express.pdf' })
+  name: string;
+
+  @ApiProperty({ example: 'application/pdf' })
+  contentType: string;
+}
+
 export class CostResponseDto {
   @ApiProperty({ example: 1 })
   id: number;
@@ -115,6 +129,9 @@ export class CostResponseDto {
 
   @ApiProperty({ nullable: true, type: String })
   remarks: string | null;
+
+  @ApiProperty({ nullable: true, type: CostReceiptDto })
+  receipt: CostReceiptDto | null;
 }
 
 export class CostListResponseDto {
@@ -203,6 +220,16 @@ export class CreateCostRequestDto {
   @IsString()
   @MaxLength(5000)
   remarks?: string | null;
+
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    example: 12,
+    description: 'A receipt uploaded with POST /costs/receipts',
+  })
+  @IsOptional()
+  @IsInt()
+  receiptMediaId?: number | null;
 }
 
 export class UpdateCostRequestDto extends CreateCostRequestDto {}

@@ -44,6 +44,7 @@ import {
 import { Role } from '../common/enums';
 import { type PageSlice } from '../common/common.dto';
 import { text } from '../client/client.format';
+import { costFigures } from '../cost/cost.figures';
 import { toLocationResponse } from '../location/location.service';
 import {
   ASSIGNMENT_STEPS,
@@ -270,9 +271,18 @@ export class CommissionService {
     const total = (rows: typeof thisYear) =>
       rows.reduce((sum, a) => sum + Number(a.amount ?? 0), 0);
 
-    // This year's costs, by their day
+    // This year's costs, by their document's day: what of each counts for
+    // the work
     const costs = await this.db
-      .select({ date: cost.date, amount: cost.amount })
+      .select({
+        date: cost.date,
+        amount: cost.amount,
+        amountIncludesVat: cost.amountIncludesVat,
+        vatRate: cost.vatRate,
+        professionalUse: cost.professionalUse,
+        vatDeduction: cost.vatDeduction,
+        validVatInvoice: cost.validVatInvoice,
+      })
       .from(cost)
       .where(
         and(
@@ -281,7 +291,7 @@ export class CommissionService {
         ),
       );
     const costTotal = (rows: typeof costs) =>
-      rows.reduce((sum, c) => sum + Number(c.amount), 0);
+      rows.reduce((sum, c) => sum + costFigures(c).businessCost, 0);
 
     // Their days still to come, soonest first
     const periods = await this.db

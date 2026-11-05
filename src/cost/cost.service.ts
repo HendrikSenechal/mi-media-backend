@@ -4,7 +4,8 @@ import {
   type DatabaseProvider,
   InjectDrizzle,
 } from '../drizzle/drizzle.provider';
-import { commission, cost } from '../drizzle/schema';
+import { commission, cost, supplier } from '../drizzle/schema';
+import { costFigures } from './cost.figures';
 import {
   CostResponseDto,
   CreateCostRequestDto,
@@ -63,21 +64,37 @@ export class CostService {
       .select({
         cost,
         commissionTitle: commission.title,
+        supplierName: supplier.name,
       })
       .from(cost)
       .leftJoin(commission, eq(commission.id, cost.commissionId))
+      .leftJoin(supplier, eq(supplier.id, cost.supplierId))
       .where(where)
       .orderBy(desc(cost.date), desc(cost.id));
-    return rows.map(({ cost: row, commissionTitle }) => ({
+    return rows.map(({ cost: row, commissionTitle, supplierName }) => ({
       id: row.id,
       date: row.date,
+      bookingDate: row.bookingDate,
+      dueDate: row.dueDate,
+      reference: row.reference,
       description: row.description,
+      validVatInvoice: row.validVatInvoice === 1,
       category: row.category,
+      professionalUse: row.professionalUse,
+      vatDeduction: row.vatDeduction,
       amount: Number(row.amount),
+      amountIncludesVat: row.amountIncludesVat === 1,
+      vatRate: row.vatRate,
+      ...costFigures(row),
+      supplier:
+        row.supplierId && supplierName
+          ? { id: row.supplierId, name: supplierName }
+          : null,
       commission:
         row.commissionId && commissionTitle
-          ? { id: row.commissionId, title: commissionTitle }
+          ? { id: row.commissionId, name: commissionTitle }
           : null,
+      remarks: row.remarks,
     }));
   }
 }
@@ -85,8 +102,18 @@ export class CostService {
 // The request's values as the table takes them
 const toRow = (dto: CreateCostRequestDto) => ({
   date: dto.date,
-  description: dto.description,
+  bookingDate: dto.bookingDate ?? null,
+  dueDate: dto.dueDate ?? null,
+  reference: dto.reference ?? null,
+  description: dto.description ?? null,
+  validVatInvoice: dto.validVatInvoice ? 1 : 0,
   category: dto.category,
+  professionalUse: dto.professionalUse,
+  vatDeduction: dto.vatDeduction,
   amount: dto.amount,
+  amountIncludesVat: dto.amountIncludesVat ? 1 : 0,
+  vatRate: dto.vatRate,
+  supplierId: dto.supplierId ?? null,
   commissionId: dto.commissionId ?? null,
+  remarks: dto.remarks ?? null,
 });

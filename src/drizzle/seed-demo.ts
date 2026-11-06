@@ -1,12 +1,15 @@
-// Demo clients, website requests, locations and commissions for the webapp
-// (Klanten, Aanvragen, Commissies): pnpm db:seed:demo:dev
+// Demo clients, website requests, locations, commissions and a team of
+// accounts for the webapp (Klanten, Aanvragen, Commissies, Gebruikers):
+// pnpm db:seed:demo:dev
 //
 // Only for a development database (its name must end in -dev). Run it again
 // any time: it first removes the demo rows it made before (clients and
 // locations whose notes start with DEMO_MARK, with their commissions;
-// requests from @example.com addresses).
+// requests from @example.com addresses). The demo accounts are kept and
+// reset, so their ids stay the same.
 // The people and companies are made up; the addresses are real streets.
 import 'reflect-metadata';
+import * as argon2 from 'argon2';
 import { eq, inArray, like, or } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/mysql2';
 import * as mysql from 'mysql2/promise';
@@ -54,6 +57,70 @@ const inDays = (days: number, time: string) => {
   date.setDate(date.getDate() + days);
   return `${date.toISOString().slice(0, 10)}T${time}`;
 };
+
+// The team besides you: every role, so assigning jobs and who may do what
+// can be tried out. All sign in with DEMO_PASSWORD (SEED_DEMO_PASSWORD in
+// the env file overrides it). `types`: the kinds of work an employee does;
+// staffed demo jobs go round the ones who do that kind.
+const DEMO_PASSWORD = process.env.SEED_DEMO_PASSWORD || 'Demo-Snap-2026!';
+
+type TeamSeed = {
+  name: string;
+  lastname: string;
+  role: Role;
+  active?: boolean;
+  types?: ('photo' | 'video' | 'clips')[];
+};
+
+const TEAM: TeamSeed[] = [
+  {
+    name: 'Charlotte',
+    lastname: 'Peeters',
+    role: Role.MANAGER,
+    types: ['photo'],
+  },
+  { name: 'Thomas', lastname: 'Verstraete', role: Role.MANAGER },
+  { name: 'Elise', lastname: 'Vermeersch', role: Role.EDITOR },
+  { name: 'Arne', lastname: 'De Smet', role: Role.EDITOR, types: ['clips'] },
+  { name: 'Lars', lastname: 'Willems', role: Role.EMPLOYEE, types: ['photo'] },
+  {
+    name: 'Noor',
+    lastname: 'Claes',
+    role: Role.EMPLOYEE,
+    types: ['video', 'clips'],
+  },
+  { name: 'Jens', lastname: 'Maes', role: Role.EMPLOYEE, types: ['photo'] },
+  { name: 'Fien', lastname: 'Goossens', role: Role.EMPLOYEE, types: ['video'] },
+  {
+    name: 'Robbe',
+    lastname: 'Dewulf',
+    role: Role.EMPLOYEE,
+    types: ['photo', 'video'],
+  },
+  {
+    name: 'Mila',
+    lastname: 'Van Damme',
+    role: Role.EMPLOYEE,
+    types: ['clips', 'photo'],
+  },
+  // Left: can't sign in, isn't offered for jobs
+  {
+    name: 'Kobe',
+    lastname: 'Lemaire',
+    role: Role.EMPLOYEE,
+    active: false,
+    types: ['photo'],
+  },
+  { name: 'Pieter', lastname: 'Hendrickx', role: Role.CLIENT },
+  { name: 'Sofie', lastname: 'Janssens', role: Role.CLIENT },
+  { name: 'Ruben', lastname: 'Vermeulen', role: Role.CLIENT },
+];
+
+// "Van Damme" -> "vandamme": charlotte.peeters@example.com
+const teamEmail = (person: TeamSeed) =>
+  `${person.name}.${person.lastname}@example.com`
+    .toLowerCase()
+    .replace(/\s+/g, '');
 
 type ClientSeed = typeof client.$inferInsert & { key: string };
 
@@ -813,19 +880,43 @@ async function main() {
   await db.delete(client).where(like(client.notes, `${DEMO_MARK}%`));
   await db.delete(location).where(like(location.notes, `${DEMO_MARK}%`));
 
-  // Who does the staffed assignments: the team (not clients), the admin first
-  const team = await db
-    .select({ id: user.id, role: user.role })
-    .from(user)
-    .where(
-      inArray(user.role, [
-        Role.ADMINISTRATOR,
-        Role.MANAGER,
-        Role.EDITOR,
-        Role.EMPLOYEE,
-      ]),
-    );
-  team.sort((a, b) => (a.id === admin?.id ? -1 : b.id === admin?.id ? 1 : 0));
+  // The demo team: made, or reset when it's there from an earlier run
+  const password = await argon2.hash(DEMO_PASSWORD, { type: argon2.argon2id });
+  const doers: Record<string, number[]> = { photo: [], video: [], clips: [] };
+  for (const person of TEAM) {
+    const email = teamEmail(person);
+    const values = {
+      name: person.name,
+      lastname: person.lastname,
+      role: person.role,
+      active: person.active === false ? 0 : 1,
+      password,
+    };
+    const [found] = await db
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.email, email));
+    let id = found?.id;
+    if (id) {
+      await db.update(user).set(values).where(eq(user.id, id));
+    } else {
+      [{ id }] = await db
+        .insert(user)
+        .values({ email, ...values })
+        .$returningId();
+    }
+    if (person.active !== false) {
+      for (const type of person.types ?? []) doers[type].push(id);
+    }
+  }
+  // You do photos too, so not every job is someone else's
+  if (admin) doers.photo.unshift(admin.id);
+  const turns: Record<string, number> = { photo: 0, video: 0, clips: 0 };
+  // The next one in line for this kind of work
+  const doerOf = (type: 'photo' | 'video' | 'clips') => {
+    const list = doers[type];
+    return list.length ? list[turns[type]++ % list.length] : null;
+  };
 
   const ids: Record<string, number> = {};
   for (const { key, notes, ...values } of CLIENTS) {
@@ -894,7 +985,7 @@ async function main() {
           title: a.title,
           description: a.description ?? null,
           status: a.status,
-          employeeId: a.staffed ? (team[0]?.id ?? null) : null,
+          employeeId: a.staffed ? doerOf(a.type) : null,
           amount: a.amount ?? null,
         })
         .$returningId();
@@ -917,7 +1008,7 @@ async function main() {
   }
 
   console.log(
-    `Demo data in ${database}: ${CLIENTS.length} clients, ${REQUESTS.length} requests (${REQUESTS.filter((r) => !r.client).length} without a client), ${LOCATIONS.length} locations, ${COMMISSIONS.length} commissions`,
+    `Demo data in ${database}: ${TEAM.length} accounts, ${CLIENTS.length} clients, ${REQUESTS.length} requests (${REQUESTS.filter((r) => !r.client).length} without a client), ${LOCATIONS.length} locations, ${COMMISSIONS.length} commissions`,
   );
   await connection.end();
 }

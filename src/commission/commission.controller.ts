@@ -45,6 +45,13 @@ export class CommissionController {
   @ApiQuery({ name: 'search', required: false })
   @ApiQuery({ name: 'status', required: false, enum: COMMISSION_STATUSES })
   @ApiQuery({ name: 'clientId', required: false, type: Number })
+  @ApiQuery({
+    name: 'year',
+    required: false,
+    type: Number,
+    description:
+      'The fiscal year they are booked in (by the day they end); from this year on also those without days',
+  })
   @ApiPageQuery()
   @Get()
   async getAll(
@@ -52,6 +59,7 @@ export class CommissionController {
     @Query('status') status?: string,
     @Query('clientId') clientId?: string,
     @Query('near') near?: string,
+    @Query('year') year?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ): Promise<CommissionListResponseDto> {
@@ -63,6 +71,7 @@ export class CommissionController {
       clientId:
         clientId && /^\d+$/.test(clientId) ? Number(clientId) : undefined,
       near: near && /^\d{4}-\d{2}-\d{2}$/.test(near) ? near : undefined,
+      year: year && /^\d{4}$/.test(year) ? Number(year) : undefined,
       slice: pageSlice(page, limit),
     });
   }
@@ -99,9 +108,21 @@ export class CommissionController {
     Role.EMPLOYEE,
     Role.CLIENT,
   )
+  @ApiQuery({
+    name: 'year',
+    required: false,
+    type: Number,
+    description: 'The fiscal year of the figures; this one when left out',
+  })
   @Get('dashboard')
-  dashboard(@CurrentUser() current: Session): Promise<DashboardResponseDto> {
-    return this.commissionService.dashboard(current.id);
+  dashboard(
+    @CurrentUser() current: Session,
+    @Query('year') year?: string,
+  ): Promise<DashboardResponseDto> {
+    return this.commissionService.dashboard(
+      current.id,
+      year && /^\d{4}$/.test(year) ? Number(year) : undefined,
+    );
   }
 
   // Declared before GET :id, so "employees" isn't parsed as an id

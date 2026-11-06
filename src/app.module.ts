@@ -24,6 +24,7 @@ import { ClientModule } from './client/client.module';
 import { RequestModule } from './request/request.module';
 import { LocationModule } from './location/location.module';
 import { CommissionModule } from './commission/commission.module';
+import { FiscalModule } from './fiscal/fiscal.module';
 import { APP_GUARD } from '@nestjs/core';
 import { AuthGuard } from './auth/guards/auth.guard';
 import { RolesGuard } from './auth/guards/roles.guard';
@@ -48,6 +49,7 @@ import { RolesGuard } from './auth/guards/roles.guard';
     ChecklistModule,
     BacoModule,
     CostModule,
+    FiscalModule,
     SupplierModule,
     AiModule,
     StatusModule,

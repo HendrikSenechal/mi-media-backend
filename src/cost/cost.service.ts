@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { and, desc, eq, gte, lt } from 'drizzle-orm';
+import { costDay, FiscalService } from '../fiscal/fiscal.service';
 import { StorageService } from '../storage/storage.service';
 import {
   ALLOWED_RECEIPT_TYPES,
@@ -34,12 +35,13 @@ export class CostService {
     @InjectDrizzle()
     private readonly db: DatabaseProvider,
     private readonly storage: StorageService,
+    private readonly fiscal: FiscalService,
   ) {}
 
-  /** The year's costs, newest first. */
+  /** The fiscal year's costs (by the day they're booked on), newest first. */
   async getAll(year: number): Promise<CostResponseDto[]> {
     return this.select(
-      and(gte(cost.date, `${year}-01-01`), lt(cost.date, `${year + 1}-01-01`)),
+      and(gte(costDay, `${year}-01-01`), lt(costDay, `${year + 1}-01-01`)),
     );
   }
 
@@ -47,6 +49,7 @@ export class CostService {
     dto: CreateCostRequestDto,
     userId: number,
   ): Promise<CostResponseDto> {
+    await this.fiscal.assertOpen(bookedOn(dto));
     await this.checkReceipt(dto.receiptMediaId, null);
     const [{ id }] = await this.db
       .insert(cost)
@@ -60,6 +63,8 @@ export class CostService {
     dto: UpdateCostRequestDto,
   ): Promise<CostResponseDto> {
     const before = await this.getById(id);
+    // Neither from nor into a closed quarter
+    await this.fiscal.assertOpen(bookedOn(before), bookedOn(dto));
     await this.checkReceipt(dto.receiptMediaId, id);
     await this.db.update(cost).set(toRow(dto)).where(eq(cost.id, id));
     // A receipt replaced or taken off is gone
@@ -72,6 +77,7 @@ export class CostService {
   /** Deletes the cost and its receipt. */
   async remove(id: number): Promise<void> {
     const before = await this.getById(id);
+    await this.fiscal.assertOpen(bookedOn(before));
     await this.db.delete(cost).where(eq(cost.id, id));
     if (before.receipt) await this.deleteReceipt(before.receipt.id);
   }
@@ -178,6 +184,7 @@ export class CostService {
   private async select(
     where: ReturnType<typeof eq> | undefined,
   ): Promise<CostResponseDto[]> {
+    const closed = await this.fiscal.closedTest();
     const rows = await this.db
       .select({
         cost,
@@ -195,7 +202,7 @@ export class CostService {
       .leftJoin(supplier, eq(supplier.id, cost.supplierId))
       .leftJoin(media, eq(media.id, cost.receiptMediaId))
       .where(where)
-      .orderBy(desc(cost.date), desc(cost.id));
+      .orderBy(desc(costDay), desc(cost.date), desc(cost.id));
     return Promise.all(
       rows.map(
         async ({ cost: row, commissionTitle, supplierName, receipt }) => ({
@@ -222,6 +229,7 @@ export class CostService {
               ? { id: row.commissionId, name: commissionTitle }
               : null,
           remarks: row.remarks,
+          locked: closed(bookedOn(row)),
           receipt: receipt
             ? {
                 id: receipt.id,
@@ -235,6 +243,10 @@ export class CostService {
     );
   }
 }
+
+// The day it's booked on: its booking day, else its document's
+const bookedOn = (row: { date: string; bookingDate?: string | null }) =>
+  row.bookingDate || row.date;
 
 // The request's values as the table takes them
 const toRow = (dto: CreateCostRequestDto) => ({

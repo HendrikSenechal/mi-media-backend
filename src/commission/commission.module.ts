@@ -3,9 +3,10 @@ import { CommissionController } from './commission.controller';
 import { CalendarFeedController } from './calendar-feed.controller';
 import { CommissionService } from './commission.service';
 import { DrizzleModule } from '../drizzle/drizzle.module';
+import { FiscalModule } from '../fiscal/fiscal.module';
 
 @Module({
-  imports: [DrizzleModule],
+  imports: [DrizzleModule, FiscalModule],
   controllers: [CommissionController, CalendarFeedController],
   providers: [CommissionService],
 })

@@ -73,6 +73,11 @@ export class CostResponseDto {
   })
   bookingDate: string | null;
 
+  @ApiProperty({
+    description: "In a closed quarter: it can't be changed or removed",
+  })
+  locked: boolean;
+
   @ApiProperty({ nullable: true, type: String, example: '2026-12-03' })
   dueDate: string | null;
 

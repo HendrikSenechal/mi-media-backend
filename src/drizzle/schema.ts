@@ -13,6 +13,8 @@ import {
   text,
   tinyint,
   unique,
+  primaryKey,
+  smallint,
 } from 'drizzle-orm/mysql-core';
 import { ColorMode, Role, Theme } from '../common/enums';
 
@@ -612,4 +614,21 @@ export const supplier = mysqlTable(
       .notNull(),
   },
   (table) => [index('idx_supplier_name').on(table.name)],
+);
+
+// A closed quarter of a fiscal year (the calendar year): what's booked in it
+// (costs by their booking day, commissions by the day they end) can no longer
+// change. Closed in order; closing the fourth closes the year.
+export const fiscalQuarter = mysqlTable(
+  'fiscal_quarter',
+  {
+    year: smallint('YEAR').notNull(),
+    quarter: tinyint('QUARTER').notNull(),
+    closedBy: bigint('CLOSED_BY', { mode: 'number' }).references(
+      () => user.id,
+      { onDelete: 'set null', onUpdate: 'restrict' },
+    ),
+    closedAt: timestamp('CLOSED_AT', { mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.year, table.quarter] })],
 );

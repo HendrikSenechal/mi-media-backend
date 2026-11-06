@@ -954,6 +954,7 @@ async function main() {
     locationIds[key] = id;
   }
 
+  let staffed = 0;
   for (const seed of COMMISSIONS) {
     const requestId = seed.request ? requestIds[seed.request] : null;
     const [{ id: commissionId }] = await db
@@ -977,6 +978,14 @@ async function main() {
     }
 
     for (const a of seed.assignments) {
+      const employeeId = a.staffed ? doerOf(a.type) : null;
+      // Assigned by you; one in four planned jobs still waits for an answer
+      staffed += employeeId ? 1 : 0;
+      const waiting =
+        employeeId !== null &&
+        employeeId !== admin?.id &&
+        a.status === 'planned' &&
+        staffed % 4 === 0;
       const [{ id: assignmentId }] = await db
         .insert(assignment)
         .values({
@@ -985,7 +994,10 @@ async function main() {
           title: a.title,
           description: a.description ?? null,
           status: a.status,
-          employeeId: a.staffed ? doerOf(a.type) : null,
+          employeeId,
+          response: employeeId ? (waiting ? 'pending' : 'accepted') : null,
+          respondedAt: employeeId && !waiting ? daysAgo(2) : null,
+          assignedBy: employeeId ? (admin?.id ?? null) : null,
           amount: a.amount ?? null,
         })
         .$returningId();

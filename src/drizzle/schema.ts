@@ -369,6 +369,8 @@ export const commission = mysqlTable(
   ],
 );
 
+export type AssignmentResponse = 'pending' | 'accepted';
+
 // One job within a commission (photos, video or clips), done by one employee
 export const assignment = mysqlTable(
   'assignment',
@@ -392,6 +394,16 @@ export const assignment = mysqlTable(
       .notNull(),
     // Who does it
     employeeId: bigint('EMPLOYEE_ID', { mode: 'number' }).references(
+      () => user.id,
+      { onDelete: 'set null', onUpdate: 'restrict' },
+    ),
+    // The employee's answer: pending until they confirm they're available
+    // (accepted); declining takes them off it. None without an employee, or
+    // when the one assigning took it on themselves.
+    response: varchar('RESPONSE', { length: 10 }).$type<AssignmentResponse>(),
+    respondedAt: datetime('RESPONDED_AT', { mode: 'string' }),
+    // Who assigned the employee: gets their answer
+    assignedBy: bigint('ASSIGNED_BY', { mode: 'number' }).references(
       () => user.id,
       { onDelete: 'set null', onUpdate: 'restrict' },
     ),
@@ -631,4 +643,71 @@ export const fiscalQuarter = mysqlTable(
     closedAt: timestamp('CLOSED_AT', { mode: 'string' }).defaultNow().notNull(),
   },
   (table) => [primaryKey({ columns: [table.year, table.quarter] })],
+);
+
+// What happened that's for a user: a job they're asked to do, someone's
+// answer to one... Shown at the bell in the webapp, and sent as a push
+// notification (or an email when they have no push on).
+export type NotificationType =
+  'assigned' | 'unassigned' | 'accepted' | 'declined';
+
+export interface NotificationData {
+  // The job and its commission, as they were then
+  assignmentTitle?: string;
+  commissionTitle?: string;
+  // Its first day, "2027-06-12T14:00"
+  startAt?: string | null;
+  // Who it's about: the employee who answered, or who assigned
+  actorName?: string;
+}
+
+export const notification = mysqlTable(
+  'notification',
+  {
+    id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+    userId: bigint('USER_ID', { mode: 'number' })
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade', onUpdate: 'restrict' }),
+    type: varchar('TYPE', { length: 20 }).$type<NotificationType>().notNull(),
+    // Who it came from
+    actorId: bigint('ACTOR_ID', { mode: 'number' }).references(() => user.id, {
+      onDelete: 'set null',
+      onUpdate: 'restrict',
+    }),
+    assignmentId: bigint('ASSIGNMENT_ID', { mode: 'number' }).references(
+      () => assignment.id,
+      { onDelete: 'set null', onUpdate: 'restrict' },
+    ),
+    commissionId: bigint('COMMISSION_ID', { mode: 'number' }).references(
+      () => commission.id,
+      { onDelete: 'set null', onUpdate: 'restrict' },
+    ),
+    data: json('DATA').$type<NotificationData>().notNull(),
+    readAt: datetime('READ_AT', { mode: 'string' }),
+    createdAt: timestamp('CREATED_AT', { mode: 'string' })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [index('idx_notification_user').on(table.userId, table.createdAt)],
+);
+
+// A browser or phone that gets a user's push notifications (Web Push)
+export const pushSubscription = mysqlTable(
+  'push_subscription',
+  {
+    id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+    userId: bigint('USER_ID', { mode: 'number' })
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade', onUpdate: 'restrict' }),
+    endpoint: varchar('ENDPOINT', { length: 700 }).notNull(),
+    p256dh: varchar('P256DH', { length: 255 }).notNull(),
+    auth: varchar('AUTH', { length: 255 }).notNull(),
+    createdAt: timestamp('CREATED_AT', { mode: 'string' })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    unique('idx_push_subscription_endpoint').on(table.endpoint),
+    index('idx_push_subscription_user').on(table.userId),
+  ],
 );

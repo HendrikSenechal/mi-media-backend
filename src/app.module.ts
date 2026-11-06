@@ -25,6 +25,7 @@ import { RequestModule } from './request/request.module';
 import { LocationModule } from './location/location.module';
 import { CommissionModule } from './commission/commission.module';
 import { FiscalModule } from './fiscal/fiscal.module';
+import { NotificationModule } from './notification/notification.module';
 import { APP_GUARD } from '@nestjs/core';
 import { AuthGuard } from './auth/guards/auth.guard';
 import { RolesGuard } from './auth/guards/roles.guard';
@@ -50,6 +51,7 @@ import { RolesGuard } from './auth/guards/roles.guard';
     BacoModule,
     CostModule,
     FiscalModule,
+    NotificationModule,
     SupplierModule,
     AiModule,
     StatusModule,

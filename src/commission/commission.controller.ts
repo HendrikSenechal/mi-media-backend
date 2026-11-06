@@ -13,7 +13,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { CommissionService } from './commission.service';
+import { type Actor, CommissionService } from './commission.service';
 import {
   AssignmentInputDto,
   AssignmentResponseDto,
@@ -33,6 +33,15 @@ import { type Session } from '../types/auth';
 import { Role } from '../common/enums';
 import { ApiPageQuery, pageSlice } from '../common/common.dto';
 import { type CommissionStatus } from '../drizzle/schema';
+
+// Who's doing it, and whether they may assign employees (administrators and
+// managers)
+const actor = (current: Session): Actor => ({
+  id: current.id,
+  canAssign: current.roles.some(
+    (role) => role === Role.ADMINISTRATOR || role === Role.MANAGER,
+  ),
+});
 
 @ApiTags('Commissions')
 @ApiBearerAuth()
@@ -155,7 +164,7 @@ export class CommissionController {
     @Body() dto: CreateCommissionDto,
     @CurrentUser() current: Session,
   ): Promise<CommissionResponseDto> {
-    return this.commissionService.create(dto, current.id);
+    return this.commissionService.create(dto, actor(current));
   }
 
   @ApiResponse({ status: 200, type: CommissionResponseDto })
@@ -181,7 +190,7 @@ export class CommissionController {
     @Body() dto: AssignmentInputDto,
     @CurrentUser() current: Session,
   ): Promise<AssignmentResponseDto> {
-    return this.commissionService.addAssignment(id, dto, current.id);
+    return this.commissionService.addAssignment(id, dto, actor(current));
   }
 
   @ApiResponse({
@@ -199,7 +208,7 @@ export class CommissionController {
     return this.commissionService.updateAssignment(
       assignmentId,
       dto,
-      current.id,
+      actor(current),
     );
   }
 

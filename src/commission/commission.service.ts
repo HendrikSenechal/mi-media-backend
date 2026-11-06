@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -38,11 +39,14 @@ import {
   location,
   request,
   user,
+  type AssignmentResponse,
   type AssignmentStatus,
   type AssignmentType,
   type CommissionStatus,
+  type NotificationType,
   type WorkCategory,
 } from '../drizzle/schema';
+import { NotificationService } from '../notification/notification.service';
 import { Role } from '../common/enums';
 import { type PageSlice } from '../common/common.dto';
 import { text } from '../client/client.format';
@@ -65,10 +69,17 @@ import {
   CreateCommissionDto,
   DashboardResponseDto,
   EmployeeOptionDto,
+  MyAssignmentDto,
   PeriodInputDto,
   UpdateAssignmentDto,
   UpdateCommissionDto,
 } from './commission.dto';
+
+// Who does something: assigning employees is for administrators and managers
+export interface Actor {
+  id: number;
+  canAssign: boolean;
+}
 
 // Roles that can do an assignment (clients can't)
 const EMPLOYEE_ROLES = [
@@ -178,6 +189,7 @@ export class CommissionService {
   constructor(
     @InjectDrizzle() private readonly db: DatabaseProvider,
     private readonly fiscal: FiscalService,
+    private readonly notifications: NotificationService,
   ) {}
 
   async getAll(
@@ -612,11 +624,13 @@ export class CommissionService {
   /** A new commission with its assignments; from a request, that request converts. */
   async create(
     dto: CreateCommissionDto,
-    createdBy: number,
+    actor: Actor,
   ): Promise<CommissionResponseDto> {
+    const createdBy = actor.id;
     await this.assertClient(dto.clientId);
     if (dto.locationId) await this.assertLocations([dto.locationId]);
     const assignments = dto.assignments ?? [];
+    if (assignments.some((a) => a.employeeId)) assertCanAssign(actor);
     for (const input of assignments) await this.assertAssignment(input);
     await this.fiscal.assertOpen(
       lastDay(assignments.flatMap((a) => a.periods)),
@@ -624,6 +638,7 @@ export class CommissionService {
     if (dto.requestId !== undefined)
       await this.assertConvertible(dto.requestId);
 
+    const added: number[] = [];
     const id = await this.db.transaction(async (tx) => {
       const [{ id }] = await tx
         .insert(commission)
@@ -637,7 +652,7 @@ export class CommissionService {
         .$returningId();
 
       for (const input of assignments) {
-        await insertAssignment(tx, id, input, createdBy);
+        added.push(await insertAssignment(tx, id, input, createdBy));
       }
 
       if (dto.requestId !== undefined) {
@@ -659,6 +674,7 @@ export class CommissionService {
       }
       return id;
     });
+    for (const assignmentId of added) await this.askEmployee(assignmentId);
     return this.getById(id);
   }
 
@@ -713,19 +729,21 @@ export class CommissionService {
   async addAssignment(
     commissionId: number,
     dto: AssignmentInputDto,
-    setBy: number,
+    actor: Actor,
   ): Promise<AssignmentResponseDto> {
     const found = await this.getById(commissionId);
+    if (dto.employeeId) assertCanAssign(actor);
     await this.assertAssignment(dto);
     await this.fiscal.assertOpen(
       found.bookedOn,
       lastDay([...found.assignments.flatMap((a) => a.periods), ...dto.periods]),
     );
     const id = await this.db.transaction(async (tx) => {
-      const id = await insertAssignment(tx, commissionId, dto, setBy);
+      const id = await insertAssignment(tx, commissionId, dto, actor.id);
       await syncDone(tx, commissionId);
       return id;
     });
+    await this.askEmployee(id);
     return this.getAssignment(id);
   }
 
@@ -736,9 +754,15 @@ export class CommissionService {
   async updateAssignment(
     id: number,
     dto: UpdateAssignmentDto,
-    setBy: number,
+    actor: Actor,
   ): Promise<AssignmentResponseDto> {
+    const setBy = actor.id;
     const found = await this.getAssignment(id);
+    // Someone else on it: only who may assign, and they're asked again
+    const before = found.employee?.id ?? null;
+    const reassigned =
+      dto.employeeId !== undefined && (dto.employeeId ?? null) !== before;
+    if (reassigned) assertCanAssign(actor);
     // Another kind of work keeps its step only when that kind has it too
     await this.assertAssignment(
       { ...dto, status: dto.status ?? found.status },
@@ -769,6 +793,9 @@ export class CommissionService {
     await this.db.transaction(async (tx) => {
       const changes = assignmentValues(dto);
       if (dto.title !== undefined) changes.title = dto.title.trim();
+      if (reassigned) {
+        Object.assign(changes, responseFor(dto.employeeId ?? null, setBy));
+      }
       if (Object.keys(changes).length) {
         await tx.update(assignment).set(changes).where(eq(assignment.id, id));
       }
@@ -783,7 +810,241 @@ export class CommissionService {
       }
       await syncDone(tx, found.commissionId);
     });
+    if (reassigned) {
+      // The one taken off it hears so (unless they did it themselves)
+      if (before !== null && before !== setBy) {
+        await this.tell(before, 'unassigned', id, setBy);
+      }
+      await this.askEmployee(id);
+    }
     return this.getAssignment(id);
+  }
+
+  /**
+   * The jobs `userId` is on: those waiting for their answer, and the ones
+   * from a month ago on, by first day. Without prices.
+   */
+  async myAssignments(userId: number): Promise<MyAssignmentDto[]> {
+    const monthAgo = new Date(Date.now() - 31 * 24 * 3600 * 1000)
+      .toISOString()
+      .slice(0, 10);
+    const rows = await this.db
+      .select({ id: assignment.id, lastEnd: max(assignmentPeriod.endAt) })
+      .from(assignment)
+      .innerJoin(commission, eq(commission.id, assignment.commissionId))
+      .leftJoin(
+        assignmentPeriod,
+        eq(assignmentPeriod.assignmentId, assignment.id),
+      )
+      .where(
+        and(
+          eq(assignment.employeeId, userId),
+          notInArray(commission.status, ['cancelled', 'declined']),
+        ),
+      )
+      .groupBy(assignment.id);
+    const ids = rows
+      .filter(
+        (row) => !row.lastEnd || String(row.lastEnd).slice(0, 10) >= monthAgo,
+      )
+      .map((row) => row.id);
+    const items = await this.myJobs(ids);
+    // Waiting for an answer first, then by first day
+    return items.sort(
+      (a, b) =>
+        Number(b.response === 'pending') - Number(a.response === 'pending') ||
+        (a.periods[0]?.startAt ?? '').localeCompare(
+          b.periods[0]?.startAt ?? '',
+        ),
+    );
+  }
+
+  async myAssignment(userId: number, id: number): Promise<MyAssignmentDto> {
+    const [item] = await this.myJobs([id]);
+    if (!item || item.employeeId !== userId) {
+      throw new NotFoundException('Not one of your assignments');
+    }
+    return item;
+  }
+
+  /**
+   * The employee's answer: available and doing it, or not (they're taken
+   * off it). Who assigned them hears it.
+   */
+  async respond(
+    userId: number,
+    id: number,
+    accept: boolean,
+  ): Promise<MyAssignmentDto> {
+    const found = await this.myAssignment(userId, id);
+    if (accept && found.response !== 'pending') {
+      throw new ConflictException('This assignment is not waiting for you');
+    }
+    const [row] = await this.db
+      .select({ assignedBy: assignment.assignedBy })
+      .from(assignment)
+      .where(eq(assignment.id, id));
+    await this.db
+      .update(assignment)
+      .set(
+        accept
+          ? { response: 'accepted', respondedAt: localNow() }
+          : {
+              employeeId: null,
+              response: null,
+              respondedAt: null,
+              assignedBy: null,
+            },
+      )
+      .where(eq(assignment.id, id));
+
+    // Who assigned them; else every administrator and manager
+    const to = row?.assignedBy
+      ? [row.assignedBy]
+      : (
+          await this.db
+            .select({ id: user.id })
+            .from(user)
+            .where(
+              and(
+                eq(user.active, 1),
+                inArray(user.role, [Role.ADMINISTRATOR, Role.MANAGER]),
+              ),
+            )
+        ).map((u) => u.id);
+    for (const recipient of to.filter((r) => r !== userId)) {
+      await this.tell(recipient, accept ? 'accepted' : 'declined', id, userId);
+    }
+    if (!accept) {
+      // Off the job: what it was, without them on it
+      found.employeeId = null;
+      found.response = null;
+      return found;
+    }
+    return this.myAssignment(userId, id);
+  }
+
+  // The job's employee is asked whether they're available (when it waits
+  // for their answer)
+  private async askEmployee(assignmentId: number) {
+    const [row] = await this.db
+      .select({
+        employeeId: assignment.employeeId,
+        response: assignment.response,
+        assignedBy: assignment.assignedBy,
+      })
+      .from(assignment)
+      .where(eq(assignment.id, assignmentId));
+    if (row?.employeeId && row.response === 'pending') {
+      await this.tell(row.employeeId, 'assigned', assignmentId, row.assignedBy);
+    }
+  }
+
+  // A notification about a job, with what it is and when
+  private async tell(
+    userId: number,
+    type: NotificationType,
+    assignmentId: number,
+    actorId: number | null,
+  ) {
+    const [job] = await this.db
+      .select({
+        title: assignment.title,
+        commissionId: commission.id,
+        commissionTitle: commission.title,
+        startAt: min(assignmentPeriod.startAt),
+      })
+      .from(assignment)
+      .innerJoin(commission, eq(commission.id, assignment.commissionId))
+      .leftJoin(
+        assignmentPeriod,
+        eq(assignmentPeriod.assignmentId, assignment.id),
+      )
+      .where(eq(assignment.id, assignmentId))
+      .groupBy(assignment.id, commission.id);
+    if (!job) return;
+    const [actor] = actorId
+      ? await this.db
+          .select({ name: user.name, lastname: user.lastname })
+          .from(user)
+          .where(eq(user.id, actorId))
+      : [];
+    await this.notifications.notify({
+      userId,
+      type,
+      actorId,
+      assignmentId,
+      commissionId: job.commissionId,
+      data: {
+        assignmentTitle: job.title,
+        commissionTitle: job.commissionTitle,
+        startAt: job.startAt ? fromDb(String(job.startAt)) : null,
+        actorName: actor ? `${actor.name} ${actor.lastname}`.trim() : undefined,
+      },
+    });
+  }
+
+  // These jobs as an employee sees them: what, when, where, for whom
+  private async myJobs(ids: number[]): Promise<MyAssignmentDto[]> {
+    if (!ids.length) return [];
+    const rows = await this.db
+      .select({
+        assignment,
+        commission,
+        clientName: client.name,
+        contactName: client.contactName,
+        telephone: client.telephone,
+        location,
+        assignerName: user.name,
+        assignerLastname: user.lastname,
+      })
+      .from(assignment)
+      .innerJoin(commission, eq(commission.id, assignment.commissionId))
+      .innerJoin(client, eq(client.id, commission.clientId))
+      .leftJoin(location, eq(location.id, commission.locationId))
+      .leftJoin(user, eq(user.id, assignment.assignedBy))
+      .where(inArray(assignment.id, ids));
+    const periods = await this.db
+      .select()
+      .from(assignmentPeriod)
+      .where(inArray(assignmentPeriod.assignmentId, ids))
+      .orderBy(asc(assignmentPeriod.startAt), asc(assignmentPeriod.position));
+    return rows.map((row) => {
+      const a = row.assignment;
+      const c = row.commission;
+      return {
+        id: a.id,
+        type: a.type,
+        title: a.title,
+        description: a.description,
+        status: a.status,
+        employeeId: a.employeeId,
+        response: a.response,
+        assignedBy: row.assignerName
+          ? `${row.assignerName} ${row.assignerLastname ?? ''}`.trim()
+          : null,
+        periods: periods
+          .filter((p) => p.assignmentId === a.id)
+          .map((p) => ({
+            id: p.id,
+            startAt: fromDb(p.startAt),
+            endAt: fromDb(p.endAt),
+          })),
+        commission: {
+          id: c.id,
+          title: c.title,
+          description: c.description,
+          category: c.category,
+          status: c.status,
+        },
+        client: {
+          name: row.clientName,
+          contactName: row.contactName,
+          telephone: row.telephone,
+        },
+        location: row.location ? toLocationResponse(row.location) : null,
+      };
+    });
   }
 
   async removeAssignment(id: number): Promise<void> {
@@ -878,6 +1139,7 @@ export class CommissionService {
             }
           : null,
       amount: a.amount === null ? null : Number(a.amount),
+      response: a.response,
       periods: periods
         .filter((p) => p.assignmentId === a.id)
         .map((p) => ({
@@ -966,6 +1228,7 @@ async function insertAssignment(
     .insert(assignment)
     .values({
       ...assignmentValues(input),
+      ...responseFor(input.employeeId ?? null, setBy),
       commissionId,
       title: input.title.trim(),
     })
@@ -973,6 +1236,34 @@ async function insertAssignment(
   await insertPeriods(tx, id, input.periods);
   await insertStep(tx, id, input.status ?? 'planned', setBy);
   return id;
+}
+
+/**
+ * The answer an employee owes when they're put on a job: none without one,
+ * already given when they put themselves on it, else theirs to give.
+ */
+function responseFor(
+  employeeId: number | null,
+  assignedBy: number,
+): {
+  response: AssignmentResponse | null;
+  respondedAt: string | null;
+  assignedBy: number | null;
+} {
+  if (employeeId === null) {
+    return { response: null, respondedAt: null, assignedBy: null };
+  }
+  return employeeId === assignedBy
+    ? { response: 'accepted', respondedAt: localNow(), assignedBy }
+    : { response: 'pending', respondedAt: null, assignedBy };
+}
+
+function assertCanAssign(actor: Actor) {
+  if (!actor.canAssign) {
+    throw new ForbiddenException(
+      'Only administrators and managers assign employees',
+    );
+  }
 }
 
 // A step on the assignment's track and trace, reached now

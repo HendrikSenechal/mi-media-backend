@@ -18,6 +18,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import {
+  type AssignmentResponse,
   type AssignmentStatus,
   type AssignmentType,
   type CommissionStatus,
@@ -272,6 +273,14 @@ export class AssignmentResponseDto {
   @ApiProperty({ nullable: true, type: Number })
   amount: number | null;
 
+  @ApiProperty({
+    enum: ['pending', 'accepted'],
+    nullable: true,
+    description:
+      "The employee's answer: pending until they confirm they're available; none without an employee",
+  })
+  response: AssignmentResponse | null;
+
   @ApiProperty({ type: [PeriodResponseDto] })
   periods: PeriodResponseDto[];
 }
@@ -524,4 +533,80 @@ export class CalendarResponseDto {
     description: 'Every period that overlaps the days asked for, by start',
   })
   items: CalendarItemDto[];
+}
+
+export class MyCommissionDto {
+  @ApiProperty()
+  id: number;
+
+  @ApiProperty()
+  title: string;
+
+  @ApiProperty({ nullable: true, type: String })
+  description: string | null;
+
+  @ApiProperty({ enum: CATEGORIES })
+  category: WorkCategory;
+
+  @ApiProperty({ enum: COMMISSION_STATUSES })
+  status: CommissionStatus;
+}
+
+export class MyClientDto {
+  @ApiProperty()
+  name: string;
+
+  @ApiProperty({ nullable: true, type: String })
+  contactName: string | null;
+
+  @ApiProperty({ nullable: true, type: String })
+  telephone: string | null;
+}
+
+/** A job as the employee on it sees it: no prices. */
+export class MyAssignmentDto {
+  @ApiProperty()
+  id: number;
+
+  @ApiProperty({ enum: ASSIGNMENT_TYPES })
+  type: AssignmentType;
+
+  @ApiProperty()
+  title: string;
+
+  @ApiProperty({ nullable: true, type: String })
+  description: string | null;
+
+  @ApiProperty({ enum: ASSIGNMENT_STATUSES })
+  status: AssignmentStatus;
+
+  @ApiProperty({ nullable: true, type: Number })
+  employeeId: number | null;
+
+  @ApiProperty({ enum: ['pending', 'accepted'], nullable: true })
+  response: AssignmentResponse | null;
+
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description: 'Who assigned it',
+  })
+  assignedBy: string | null;
+
+  @ApiProperty({ type: [PeriodResponseDto] })
+  periods: PeriodResponseDto[];
+
+  @ApiProperty({ type: MyCommissionDto })
+  commission: MyCommissionDto;
+
+  @ApiProperty({ type: MyClientDto })
+  client: MyClientDto;
+
+  @ApiProperty({ nullable: true, type: LocationResponseDto })
+  location: LocationResponseDto | null;
+}
+
+export class MyAssignmentListDto {
+  @ApiProperty({ type: [MyAssignmentDto] })
+  items: MyAssignmentDto[];
 }

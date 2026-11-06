@@ -54,6 +54,22 @@ export default () => ({
       issuer: process.env.AUTH_JWT_ISSUER || 'mimedia.be',
     },
   },
+  // Push notifications (Web Push): a VAPID key pair, made once with
+  // npx web-push generate-vapid-keys; without it nothing is pushed
+  push: {
+    publicKey: process.env.VAPID_PUBLIC_KEY || '',
+    privateKey: process.env.VAPID_PRIVATE_KEY || '',
+    subject: process.env.VAPID_SUBJECT || 'mailto:info@mimedia.be',
+  },
+  // Emails (notifications for who has no push on); without a host they're
+  // only written to the log
+  mail: {
+    host: process.env.SMTP_HOST || '',
+    port: parseInt(process.env.SMTP_PORT || '465'),
+    user: process.env.SMTP_USER || '',
+    password: process.env.SMTP_PASSWORD || '',
+    from: process.env.MAIL_FROM || 'Mi Media <no-reply@mimedia.be>',
+  },
   // Alt text helper in the webapp (free tiers). One key is enough; without
   // either the buttons say the helper isn't set up.
   ai: {
@@ -80,7 +96,23 @@ export interface ServerConfig {
   database: DatabaseConfig;
   storage: StorageConfig;
   auth: AuthConfig;
+  push: PushConfig;
+  mail: MailConfig;
   ai: AiConfig;
+}
+
+export interface PushConfig {
+  publicKey: string;
+  privateKey: string;
+  subject: string;
+}
+
+export interface MailConfig {
+  host: string;
+  port: number;
+  user: string;
+  password: string;
+  from: string;
 }
 
 export interface AiConfig {

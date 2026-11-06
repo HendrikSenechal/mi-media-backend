@@ -46,6 +46,11 @@ export const user = mysqlTable('user', {
     (): AnyMySqlColumn => media.id,
     { onDelete: 'set null', onUpdate: 'restrict' },
   ),
+  // The secret in the address of the user's calendar feed (Google Calendar
+  // and the like fetch it without signing in); a new one ends the old address
+  calendarToken: varchar('CALENDAR_TOKEN', { length: 64 }).unique(
+    'idx_user_calendar_token_unique',
+  ),
 });
 
 export const media = mysqlTable(

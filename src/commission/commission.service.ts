@@ -41,6 +41,7 @@ import {
   type AssignmentStatus,
   type AssignmentType,
   type CommissionStatus,
+  type WorkCategory,
 } from '../drizzle/schema';
 import { Role } from '../common/enums';
 import { type PageSlice } from '../common/common.dto';
@@ -88,6 +89,63 @@ const localNow = () =>
   new Date()
     .toLocaleString('sv-SE', { timeZone: 'Europe/Brussels' })
     .slice(0, 19);
+
+// "Veldstraat 12, 9000 Gent" (plus the country when it isn't Belgium)
+const address = (place: {
+  street: string | null;
+  houseNumber: string | null;
+  postalCode: string | null;
+  city: string | null;
+  country: string | null;
+}) =>
+  [
+    [place.street, place.houseNumber].filter(Boolean).join(' '),
+    [place.postalCode, place.city].filter(Boolean).join(' '),
+    place.country && place.country !== 'BE' ? place.country : '',
+  ]
+    .filter(Boolean)
+    .join(', ') || null;
+
+/** A day of a job with everything known about it (the calendar feeds). */
+export interface FeedPeriod {
+  id: number;
+  startAt: string;
+  endAt: string;
+  // Its place among the job's days: day 2 of 3
+  day: number;
+  days: number;
+  assignment: {
+    id: number;
+    type: AssignmentType;
+    title: string;
+    description: string | null;
+    status: AssignmentStatus;
+    amount: number | null;
+    employeeId: number | null;
+    employee: string | null;
+  };
+  commission: {
+    id: number;
+    title: string;
+    description: string | null;
+    category: WorkCategory;
+    status: CommissionStatus;
+  };
+  client: {
+    name: string;
+    contactName: string | null;
+    email: string | null;
+    telephone: string | null;
+    address: string | null;
+  };
+  location: {
+    name: string;
+    address: string | null;
+    latitude: string | number | null;
+    longitude: string | number | null;
+    notes: string | null;
+  } | null;
+}
 
 type Tx = Parameters<Parameters<DatabaseProvider['transaction']>[0]>[0];
 
@@ -248,6 +306,107 @@ export class CommissionService {
         : null,
       startAt: fromDb(String(row.startAt)),
       endAt: fromDb(String(row.endAt)),
+    }));
+  }
+
+  /**
+   * Each day of a job between `from` and `to` (included) with everything
+   * known about it, for the calendar feeds: only `employeeId`'s jobs when
+   * given.
+   */
+  async feed(
+    from: string,
+    to: string,
+    employeeId?: number,
+  ): Promise<FeedPeriod[]> {
+    const rows = await this.db
+      .select({
+        period: assignmentPeriod,
+        assignment,
+        commission,
+        client,
+        location,
+        employeeName: user.name,
+        employeeLastname: user.lastname,
+      })
+      .from(assignmentPeriod)
+      .innerJoin(assignment, eq(assignment.id, assignmentPeriod.assignmentId))
+      .innerJoin(commission, eq(commission.id, assignment.commissionId))
+      .innerJoin(client, eq(client.id, commission.clientId))
+      .leftJoin(location, eq(location.id, commission.locationId))
+      .leftJoin(user, eq(user.id, assignment.employeeId))
+      .where(
+        and(
+          lt(assignmentPeriod.startAt, `${addDay(to)} 00:00:00`),
+          gt(assignmentPeriod.endAt, `${from} 00:00:00`),
+          employeeId === undefined
+            ? undefined
+            : eq(assignment.employeeId, employeeId),
+        ),
+      )
+      .orderBy(asc(assignmentPeriod.startAt), asc(assignmentPeriod.id));
+
+    // Which day of its job each one is: all the job's days, also outside the window
+    const ids = [...new Set(rows.map((row) => row.assignment.id))];
+    const days = ids.length
+      ? await this.db
+          .select({
+            id: assignmentPeriod.id,
+            assignmentId: assignmentPeriod.assignmentId,
+          })
+          .from(assignmentPeriod)
+          .where(inArray(assignmentPeriod.assignmentId, ids))
+          .orderBy(asc(assignmentPeriod.startAt), asc(assignmentPeriod.id))
+      : [];
+    const dayOf = (row: (typeof rows)[number]) => {
+      const own = days.filter((day) => day.assignmentId === row.assignment.id);
+      return {
+        day: own.findIndex((day) => day.id === row.period.id) + 1,
+        days: own.length,
+      };
+    };
+
+    return rows.map((row) => ({
+      id: row.period.id,
+      startAt: fromDb(String(row.period.startAt)),
+      endAt: fromDb(String(row.period.endAt)),
+      ...dayOf(row),
+      assignment: {
+        id: row.assignment.id,
+        type: row.assignment.type,
+        title: row.assignment.title,
+        description: row.assignment.description,
+        status: row.assignment.status,
+        amount:
+          row.assignment.amount === null ? null : Number(row.assignment.amount),
+        employeeId: row.assignment.employeeId,
+        employee: row.employeeName
+          ? [row.employeeName, row.employeeLastname].filter(Boolean).join(' ')
+          : null,
+      },
+      commission: {
+        id: row.commission.id,
+        title: row.commission.title,
+        description: row.commission.description,
+        category: row.commission.category,
+        status: row.commission.status,
+      },
+      client: {
+        name: row.client.name,
+        contactName: row.client.contactName,
+        email: row.client.email,
+        telephone: row.client.telephone,
+        address: address(row.client),
+      },
+      location: row.location
+        ? {
+            name: row.location.name,
+            address: address(row.location),
+            latitude: row.location.latitude,
+            longitude: row.location.longitude,
+            notes: row.location.notes,
+          }
+        : null,
     }));
   }
 

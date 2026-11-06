@@ -19,6 +19,8 @@ export function parseOrigins(value: string | undefined): string[] {
 export default () => ({
   env: process.env.NODE_ENV,
   port: parseInt(process.env.PORT || '3000'),
+  // The webapp's address, for links in the calendar feeds (optional)
+  webappUrl: process.env.WEBAPP_URL,
   cors: {
     origins: parseOrigins(process.env.CORS_ORIGINS),
     maxAge: parseInt(process.env.CORS_MAX_AGE || String(3 * 60 * 60)),
@@ -73,6 +75,7 @@ export default () => ({
 export interface ServerConfig {
   env: string;
   port: number;
+  webappUrl?: string;
   cors: CorsConfig;
   database: DatabaseConfig;
   storage: StorageConfig;

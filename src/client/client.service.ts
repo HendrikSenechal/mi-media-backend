@@ -7,6 +7,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import { and, asc, count, eq, like, ne, or, type SQL } from 'drizzle-orm';
 import {
   type DatabaseProvider,
@@ -19,6 +20,7 @@ import {
   AddressSuggestionDto,
   ClientResponseDto,
   CreateClientRequestDto,
+  FormLinkDto,
   UpdateClientRequestDto,
 } from './client.dto';
 import {
@@ -102,6 +104,23 @@ export class ClientService {
       (await rows).map((row) => this.toResponse(row)),
     );
     return { items, total: Number(total) };
+  }
+
+  /** The client's own form link token, made the first time it's asked for. */
+  async formToken(id: number, renew = false): Promise<FormLinkDto> {
+    const [row] = await this.db
+      .select({ formToken: client.formToken })
+      .from(client)
+      .where(eq(client.id, id));
+    if (!row) throw new NotFoundException('No client with this id exists');
+    if (row.formToken && !renew) return { token: row.formToken };
+    // A new one: the old link stops working
+    const token = randomBytes(16).toString('hex');
+    await this.db
+      .update(client)
+      .set({ formToken: token })
+      .where(eq(client.id, id));
+    return { token };
   }
 
   async getById(id: number): Promise<ClientResponseDto> {

@@ -103,6 +103,13 @@ export class CreateRequestDto {
   @IsIn(['nl', 'en'])
   lang?: string;
 
+  // Sent from a client's own form link: the request is theirs
+  @ApiProperty({ required: false, description: "A client's form link token" })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  clientToken?: string;
+
   // Hidden field in the form: people leave it empty, bots fill it in
   @ApiProperty({ required: false, description: 'Spam trap: must stay empty' })
   @IsOptional()
@@ -216,7 +223,7 @@ export class RequestResponseDto {
   commission: { id: number; title: string } | null;
 
   @ApiProperty({ nullable: true, enum: ['vat', 'email', 'manual'] })
-  linkedBy: 'vat' | 'email' | 'manual' | null;
+  linkedBy: 'vat' | 'email' | 'manual' | 'link' | null;
 
   @ApiProperty({
     type: [RequestSuggestionDto],
@@ -243,4 +250,31 @@ export class RequestListResponseDto {
 export class RequestCountResponseDto {
   @ApiProperty({ example: 2, description: 'Requests with status new' })
   new: number;
+}
+
+/** A client's details for their form link: step 1 filled in. */
+export class RequestFormPrefillDto {
+  @ApiProperty({ example: 'Architecten Janssens' })
+  clientName: string;
+
+  @ApiProperty({ example: 'Sofie' })
+  firstName: string;
+
+  @ApiProperty({ example: 'Janssens' })
+  surname: string;
+
+  @ApiProperty({ example: 'sofie@example.com' })
+  email: string;
+
+  @ApiProperty({ example: '+32 470 12 34 56' })
+  phone: string;
+
+  @ApiProperty({ description: 'Empty for a private client' })
+  companyName: string;
+
+  @ApiProperty({ example: 'BE0123456749' })
+  vatNumber: string;
+
+  @ApiProperty({ example: 'Kerkstraat 1, 9000 Gent' })
+  billingAddress: string;
 }

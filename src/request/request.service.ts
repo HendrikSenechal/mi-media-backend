@@ -25,6 +25,7 @@ import { client, commission, request } from '../drizzle/schema';
 import { enterpriseNumberFromVat, normalizeVat } from '../client/client.format';
 import {
   CreateRequestDto,
+  RequestFormPrefillDto,
   RequestResponseDto,
   RequestStatus,
   RequestSuggestionDto,
@@ -62,6 +63,11 @@ export class RequestService {
     const email = dto.email.trim().toLowerCase();
     const vatNormalized = normalizeVat(dto.vatNumber);
 
+    // From a client's own link: theirs straight away
+    const owner = dto.clientToken
+      ? await this.clientOfToken(dto.clientToken)
+      : undefined;
+
     await this.db.insert(request).values({
       type: location || eventDays.length ? 'booking' : 'question',
       firstName: dto.firstName.trim(),
@@ -77,7 +83,42 @@ export class RequestService {
       eventDays: eventDays.length ? eventDays : null,
       page: text(dto.page),
       language: dto.lang ?? null,
+      ...(owner && { clientId: owner.id, linkedBy: 'link' as const }),
     });
+  }
+
+  private async clientOfToken(token: string) {
+    const [row] = await this.db
+      .select()
+      .from(client)
+      .where(and(eq(client.formToken, token), eq(client.isActive, 1)));
+    return row;
+  }
+
+  /** What a client's form link fills in: their name, contact and invoicing. */
+  async prefill(token: string): Promise<RequestFormPrefillDto> {
+    const found = await this.clientOfToken(token);
+    if (!found) throw new NotFoundException('This link is no longer valid');
+    // "Sofie Janssens": the first word, and the rest
+    const person = (
+      found.contactName ?? (found.type === 'private' ? found.name : '')
+    )
+      .trim()
+      .split(/\s+/);
+    const company = found.type === 'company';
+    const street = [found.street, found.houseNumber].filter(Boolean).join(' ');
+    const city = [found.postalCode, found.city].filter(Boolean).join(' ');
+    return {
+      clientName: found.name,
+      firstName: person[0] ?? '',
+      surname: person.slice(1).join(' '),
+      email: found.email ?? '',
+      phone: found.telephone ?? '',
+      companyName: company ? found.name : '',
+      vatNumber:
+        company && found.enterpriseNumber ? `BE${found.enterpriseNumber}` : '',
+      billingAddress: [street, city].filter(Boolean).join(', '),
+    };
   }
 
   /** Requests, newest first (a page of them, or all). */

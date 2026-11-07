@@ -253,3 +253,9 @@ export class AddressSearchResponseDto {
   @ApiProperty({ type: [AddressSuggestionDto] })
   items: AddressSuggestionDto[];
 }
+
+/** The token in a client's own form link (/aanvraag/<token>). */
+export class FormLinkDto {
+  @ApiProperty({ example: '3f2a9c0e5b7d41a8b6e2c9d0f1a2b3c4' })
+  token: string;
+}

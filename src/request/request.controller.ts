@@ -19,6 +19,7 @@ import {
   CreateRequestDto,
   REQUEST_STATUSES,
   RequestCountResponseDto,
+  RequestFormPrefillDto,
   RequestListResponseDto,
   RequestResponseDto,
   RequestStatus,
@@ -64,6 +65,14 @@ export class RequestController {
     // The spam trap was filled in: answer as if it worked, store nothing
     if (dto.website?.trim()) return;
     await this.requestService.create(dto, visitorOf(req));
+  }
+
+  @ApiResponse({ status: 200, type: RequestFormPrefillDto })
+  @ApiResponse({ status: 404, description: 'Unknown or withdrawn link' })
+  @Public()
+  @Get('form/:token')
+  prefill(@Param('token') token: string): Promise<RequestFormPrefillDto> {
+    return this.requestService.prefill(token);
   }
 
   @ApiResponse({ status: 200, type: RequestListResponseDto })

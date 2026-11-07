@@ -33,6 +33,7 @@ import {
   ClientListResponseDto,
   ClientResponseDto,
   CreateClientRequestDto,
+  FormLinkDto,
   UpdateClientRequestDto,
 } from './client.dto';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -102,6 +103,20 @@ export class ClientController {
       throw new BadRequestException('Invalid coordinates');
     }
     return this.clientService.reverseAddress(lat, lon);
+  }
+
+  @ApiResponse({ status: 200, type: FormLinkDto })
+  @ApiResponse({ status: 404, description: 'Client not found' })
+  @Get(':id/form-link')
+  formLink(@Param('id', ParseIntPipe) id: number): Promise<FormLinkDto> {
+    return this.clientService.formToken(id);
+  }
+
+  @ApiResponse({ status: 201, type: FormLinkDto })
+  @ApiResponse({ status: 404, description: 'Client not found' })
+  @Post(':id/form-link')
+  renewFormLink(@Param('id', ParseIntPipe) id: number): Promise<FormLinkDto> {
+    return this.clientService.formToken(id, true);
   }
 
   @ApiResponse({ status: 200, type: ClientResponseDto })

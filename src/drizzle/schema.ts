@@ -186,6 +186,9 @@ export const client = mysqlTable(
     enterpriseNumber: varchar('ENTERPRISE_NUMBER', { length: 10 }),
     notes: text('NOTES'),
     isActive: tinyint('IS_ACTIVE').default(1).notNull(),
+    // The client's own link to the request form, with their details filled
+    // in (random, made the first time it's asked for)
+    formToken: varchar('FORM_TOKEN', { length: 32 }),
     // Profile picture (a logo or portrait), already cropped to a square in
     // the webapp. The client owns the media row: replacing or removing the
     // picture deletes it.
@@ -208,6 +211,7 @@ export const client = mysqlTable(
   },
   (table) => [
     unique('idx_client_enterprise_number').on(table.enterpriseNumber),
+    unique('idx_client_form_token').on(table.formToken),
     index('idx_client_name').on(table.name),
   ],
 );
@@ -253,9 +257,10 @@ export const request = mysqlTable(
       () => client.id,
       { onDelete: 'set null', onUpdate: 'restrict' },
     ),
-    // How it got its client: the suggestion by vat or email, or manual
+    // How it got its client: the suggestion by vat or email, manual, or
+    // sent with the client's own form link
     linkedBy: varchar('LINKED_BY', { length: 10 }).$type<
-      'vat' | 'email' | 'manual'
+      'vat' | 'email' | 'manual' | 'link'
     >(),
     createdAt: timestamp('CREATED_AT', { mode: 'string' })
       .defaultNow()

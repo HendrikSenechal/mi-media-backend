@@ -3,14 +3,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { desc, eq, isNull, ne, or, sql } from 'drizzle-orm';
+import { desc, eq, sql } from 'drizzle-orm';
 import {
   type DatabaseProvider,
   InjectDrizzle,
 } from '../drizzle/drizzle.provider';
 import { media, pageImage } from '../drizzle/schema';
 import { StorageService } from '../storage/storage.service';
-import { RECEIPT_CATEGORY } from './media.constants';
 import { ImageVariantsService, allKeys } from './image-variants.service';
 import { PaginatedResponseDto } from '../common/common.dto';
 import {
@@ -40,10 +39,9 @@ export class MediaService {
     const limit = Math.min(100, Math.max(1, query.limit ?? 10));
     const offset = (page - 1) * limit;
 
-    // Receipts belong to their costs, not to the library
     const where = query.category
       ? eq(media.category, query.category)
-      : or(isNull(media.category), ne(media.category, RECEIPT_CATEGORY));
+      : undefined;
 
     const rows = await this.db
       .select()

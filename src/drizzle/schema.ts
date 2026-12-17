@@ -4,7 +4,6 @@ import {
   varchar,
   int,
   bigint,
-  date,
   datetime,
   decimal,
   timestamp,
@@ -509,133 +508,8 @@ export const bacoSetting = mysqlTable('baco_setting', {
     .notNull(),
 });
 
-// What the work costs (webapp, Werk > Kosten): one purchase document (an
-// invoice, a receipt) from a supplier, with what of it counts for the work
-// and how much of its VAT may be deducted
-export type CostCategory =
-  | 'goods'
-  | 'small_purchases'
-  | 'equipment'
-  | 'equipment_rental'
-  | 'software'
-  | 'subcontracting'
-  | 'travel'
-  | 'car'
-  | 'restaurant'
-  | 'phone_internet'
-  | 'office'
-  | 'marketing'
-  | 'training'
-  | 'insurance'
-  | 'bank'
-  | 'other';
-export const cost = mysqlTable(
-  'cost',
-  {
-    id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
-    // The document's date; booked on another day when BOOKING_DATE is set
-    date: date('DATE', { mode: 'string' }).notNull(),
-    bookingDate: date('BOOKING_DATE', { mode: 'string' }),
-    dueDate: date('DUE_DATE', { mode: 'string' }),
-    // The invoice's number
-    reference: varchar('REFERENCE', { length: 100 }),
-    description: varchar('DESCRIPTION', { length: 255 }),
-    // An invoice that meets the VAT rules (a receipt doesn't)
-    validVatInvoice: tinyint('VALID_VAT_INVOICE').default(1).notNull(),
-    category: varchar('CATEGORY', { length: 30 })
-      .$type<CostCategory>()
-      .default('other')
-      .notNull(),
-    // Percentages: what's for the work, and of the VAT what may be deducted
-    professionalUse: tinyint('PROFESSIONAL_USE').default(100).notNull(),
-    vatDeduction: tinyint('VAT_DEDUCTION').default(100).notNull(),
-    // As on the document: with or without VAT, at that rate
-    amount: decimal('AMOUNT', {
-      precision: 10,
-      scale: 2,
-      mode: 'number',
-    }).notNull(),
-    amountIncludesVat: tinyint('AMOUNT_INCLUDES_VAT').default(0).notNull(),
-    vatRate: tinyint('VAT_RATE').default(21).notNull(),
-    supplierId: bigint('SUPPLIER_ID', { mode: 'number' }).references(
-      (): AnyMySqlColumn => supplier.id,
-      { onDelete: 'set null', onUpdate: 'restrict' },
-    ),
-    commissionId: bigint('COMMISSION_ID', { mode: 'number' }).references(
-      () => commission.id,
-      { onDelete: 'set null', onUpdate: 'restrict' },
-    ),
-    remarks: text('REMARKS'),
-    // The receipt or invoice itself (an image or a PDF)
-    receiptMediaId: bigint('RECEIPT_MEDIA_ID', { mode: 'number' }).references(
-      () => media.id,
-      { onDelete: 'set null', onUpdate: 'restrict' },
-    ),
-    createdBy: bigint('CREATED_BY', { mode: 'number' }).references(
-      () => user.id,
-      { onDelete: 'set null', onUpdate: 'restrict' },
-    ),
-    createdAt: timestamp('CREATED_AT', { mode: 'string' })
-      .defaultNow()
-      .notNull(),
-    updatedAt: timestamp('UPDATED_AT', { mode: 'string' })
-      .defaultNow()
-      .onUpdateNow()
-      .notNull(),
-  },
-  (table) => [
-    index('idx_cost_date').on(table.date),
-    index('idx_cost_commission').on(table.commissionId),
-    index('idx_cost_supplier').on(table.supplierId),
-  ],
-);
-
-// Who costs come from (webapp, Werk > Kosten > Leveranciers). Its default
-// category and percentages fill in a new cost from it.
-export type SupplierType = 'be_company' | 'foreign_company' | 'private';
-export const supplier = mysqlTable(
-  'supplier',
-  {
-    id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
-    type: varchar('TYPE', { length: 20 })
-      .$type<SupplierType>()
-      .default('be_company')
-      .notNull(),
-    // Belgian: 10 digits (0123456789); foreign: the VAT number as typed
-    enterpriseNumber: varchar('ENTERPRISE_NUMBER', { length: 30 }),
-    name: varchar('NAME', { length: 255 }).notNull(),
-    email: varchar('EMAIL', { length: 255 }),
-    telephone: varchar('TELEPHONE', { length: 30 }),
-    street: varchar('STREET', { length: 255 }),
-    houseNumber: varchar('HOUSE_NUMBER', { length: 20 }),
-    box: varchar('BOX', { length: 20 }),
-    postalCode: varchar('POSTAL_CODE', { length: 20 }),
-    city: varchar('CITY', { length: 255 }),
-    country: varchar('COUNTRY', { length: 2 }).default('BE').notNull(),
-    defaultCategory: varchar('DEFAULT_CATEGORY', {
-      length: 30,
-    }).$type<CostCategory>(),
-    defaultProfessionalUse: tinyint('DEFAULT_PROFESSIONAL_USE')
-      .default(100)
-      .notNull(),
-    defaultVatDeduction: tinyint('DEFAULT_VAT_DEDUCTION')
-      .default(100)
-      .notNull(),
-    remarks: text('REMARKS'),
-    createdAt: timestamp('CREATED_AT', { mode: 'string' })
-      .defaultNow()
-      .notNull(),
-    updatedAt: timestamp('UPDATED_AT', { mode: 'string' })
-      .defaultNow()
-      .onUpdateNow()
-      .notNull(),
-  },
-  (table) => [index('idx_supplier_name').on(table.name)],
-);
-
 // A closed quarter of a fiscal year (the calendar year): what's booked in it
-// (costs by their booking day, commissions by the day they end) can no longer
-// change. Closed in order; closing the fourth closes the year.
+// (commissions by the day they end) can no longer change. Closed in order; closing the fourth closes the year.
 export const fiscalQuarter = mysqlTable(
   'fiscal_quarter',
   {

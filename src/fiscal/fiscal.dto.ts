@@ -11,18 +11,6 @@ export class FiscalQuarterDto {
   })
   revenue: number;
 
-  @ApiProperty({
-    example: 1900,
-    description: 'What its costs come to for the work, by booking day',
-  })
-  costs: number;
-
-  @ApiProperty({
-    example: 310,
-    description: 'The VAT on its costs that comes back',
-  })
-  deductibleVat: number;
-
   @ApiProperty({ description: 'Nothing booked in it can change any more' })
   closed: boolean;
 

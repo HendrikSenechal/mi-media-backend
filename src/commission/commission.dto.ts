@@ -435,16 +435,6 @@ export class DashboardFiguresDto {
       'The revenue per month this year, January to December (by the month an assignment starts in)',
   })
   monthly: number[];
-
-  @ApiProperty({ example: 4300, description: "This year's costs" })
-  costs: number;
-
-  @ApiProperty({
-    type: [Number],
-    example: [0, 120, 800, 300, 450, 900, 200, 0, 600, 300, 0, 0],
-    description: 'The costs per month this year, January to December',
-  })
-  monthlyCosts: number[];
 }
 
 export class UpcomingCommissionDto {

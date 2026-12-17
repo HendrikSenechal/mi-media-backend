@@ -1,7 +1,7 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "01251d37-1352-4936-a5b1-24b0eb21a7bb",
+  "id": "a6508dbe-783e-4bca-b466-4b32c66a1b58",
   "prevId": "671b5f52-ef9c-4d99-9a2b-564ac4bfafbf",
   "tables": {
     "ai_style": {
@@ -923,132 +923,6 @@
       },
       "checkConstraint": {}
     },
-    "cost": {
-      "name": "cost",
-      "columns": {
-        "ID": {
-          "name": "ID",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": true
-        },
-        "DATE": {
-          "name": "DATE",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "DESCRIPTION": {
-          "name": "DESCRIPTION",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "CATEGORY": {
-          "name": "CATEGORY",
-          "type": "varchar(20)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'other'"
-        },
-        "AMOUNT": {
-          "name": "AMOUNT",
-          "type": "decimal(10,2)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "COMMISSION_ID": {
-          "name": "COMMISSION_ID",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "CREATED_BY": {
-          "name": "CREATED_BY",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "CREATED_AT": {
-          "name": "CREATED_AT",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(now())"
-        },
-        "UPDATED_AT": {
-          "name": "UPDATED_AT",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "onUpdate": true,
-          "default": "(now())"
-        }
-      },
-      "indexes": {
-        "idx_cost_date": {
-          "name": "idx_cost_date",
-          "columns": [
-            "DATE"
-          ],
-          "isUnique": false
-        },
-        "idx_cost_commission": {
-          "name": "idx_cost_commission",
-          "columns": [
-            "COMMISSION_ID"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "cost_COMMISSION_ID_commission_ID_fk": {
-          "name": "cost_COMMISSION_ID_commission_ID_fk",
-          "tableFrom": "cost",
-          "tableTo": "commission",
-          "columnsFrom": [
-            "COMMISSION_ID"
-          ],
-          "columnsTo": [
-            "ID"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "restrict"
-        },
-        "cost_CREATED_BY_user_ID_fk": {
-          "name": "cost_CREATED_BY_user_ID_fk",
-          "tableFrom": "cost",
-          "tableTo": "user",
-          "columnsFrom": [
-            "CREATED_BY"
-          ],
-          "columnsTo": [
-            "ID"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "restrict"
-        }
-      },
-      "compositePrimaryKeys": {
-        "cost_ID": {
-          "name": "cost_ID",
-          "columns": [
-            "ID"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraint": {}
-    },
     "location": {
       "name": "location",
       "columns": {
@@ -1771,6 +1645,13 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "CALENDAR_TOKEN": {
+          "name": "CALENDAR_TOKEN",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {},
@@ -1802,6 +1683,12 @@
           "name": "idx_user_email_unique",
           "columns": [
             "EMAIL"
+          ]
+        },
+        "idx_user_calendar_token_unique": {
+          "name": "idx_user_calendar_token_unique",
+          "columns": [
+            "CALENDAR_TOKEN"
           ]
         }
       },

@@ -1,8 +1,8 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "48062f16-4265-4719-8518-3df00a18bc73",
-  "prevId": "01251d37-1352-4936-a5b1-24b0eb21a7bb",
+  "id": "86affcd5-7c03-4363-839e-a1ec8a6dd864",
+  "prevId": "a6508dbe-783e-4bca-b466-4b32c66a1b58",
   "tables": {
     "ai_style": {
       "name": "ai_style",
@@ -923,208 +923,47 @@
       },
       "checkConstraint": {}
     },
-    "cost": {
-      "name": "cost",
+    "fiscal_quarter": {
+      "name": "fiscal_quarter",
       "columns": {
-        "ID": {
-          "name": "ID",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": true
-        },
-        "DATE": {
-          "name": "DATE",
-          "type": "date",
+        "YEAR": {
+          "name": "YEAR",
+          "type": "smallint",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "BOOKING_DATE": {
-          "name": "BOOKING_DATE",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "DUE_DATE": {
-          "name": "DUE_DATE",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "REFERENCE": {
-          "name": "REFERENCE",
-          "type": "varchar(100)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "DESCRIPTION": {
-          "name": "DESCRIPTION",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "VALID_VAT_INVOICE": {
-          "name": "VALID_VAT_INVOICE",
+        "QUARTER": {
+          "name": "QUARTER",
           "type": "tinyint",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false,
-          "default": 1
-        },
-        "CATEGORY": {
-          "name": "CATEGORY",
-          "type": "varchar(30)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'other'"
-        },
-        "PROFESSIONAL_USE": {
-          "name": "PROFESSIONAL_USE",
-          "type": "tinyint",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 100
-        },
-        "VAT_DEDUCTION": {
-          "name": "VAT_DEDUCTION",
-          "type": "tinyint",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 100
-        },
-        "AMOUNT": {
-          "name": "AMOUNT",
-          "type": "decimal(10,2)",
-          "primaryKey": false,
-          "notNull": true,
           "autoincrement": false
         },
-        "AMOUNT_INCLUDES_VAT": {
-          "name": "AMOUNT_INCLUDES_VAT",
-          "type": "tinyint",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "VAT_RATE": {
-          "name": "VAT_RATE",
-          "type": "tinyint",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 21
-        },
-        "SUPPLIER_ID": {
-          "name": "SUPPLIER_ID",
+        "CLOSED_BY": {
+          "name": "CLOSED_BY",
           "type": "bigint",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
         },
-        "COMMISSION_ID": {
-          "name": "COMMISSION_ID",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "REMARKS": {
-          "name": "REMARKS",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "CREATED_BY": {
-          "name": "CREATED_BY",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "CREATED_AT": {
-          "name": "CREATED_AT",
+        "CLOSED_AT": {
+          "name": "CLOSED_AT",
           "type": "timestamp",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,
           "default": "(now())"
-        },
-        "UPDATED_AT": {
-          "name": "UPDATED_AT",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "onUpdate": true,
-          "default": "(now())"
         }
       },
-      "indexes": {
-        "idx_cost_date": {
-          "name": "idx_cost_date",
-          "columns": [
-            "DATE"
-          ],
-          "isUnique": false
-        },
-        "idx_cost_commission": {
-          "name": "idx_cost_commission",
-          "columns": [
-            "COMMISSION_ID"
-          ],
-          "isUnique": false
-        },
-        "idx_cost_supplier": {
-          "name": "idx_cost_supplier",
-          "columns": [
-            "SUPPLIER_ID"
-          ],
-          "isUnique": false
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
-        "cost_SUPPLIER_ID_supplier_ID_fk": {
-          "name": "cost_SUPPLIER_ID_supplier_ID_fk",
-          "tableFrom": "cost",
-          "tableTo": "supplier",
-          "columnsFrom": [
-            "SUPPLIER_ID"
-          ],
-          "columnsTo": [
-            "ID"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "restrict"
-        },
-        "cost_COMMISSION_ID_commission_ID_fk": {
-          "name": "cost_COMMISSION_ID_commission_ID_fk",
-          "tableFrom": "cost",
-          "tableTo": "commission",
-          "columnsFrom": [
-            "COMMISSION_ID"
-          ],
-          "columnsTo": [
-            "ID"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "restrict"
-        },
-        "cost_CREATED_BY_user_ID_fk": {
-          "name": "cost_CREATED_BY_user_ID_fk",
-          "tableFrom": "cost",
+        "fiscal_quarter_CLOSED_BY_user_ID_fk": {
+          "name": "fiscal_quarter_CLOSED_BY_user_ID_fk",
+          "tableFrom": "fiscal_quarter",
           "tableTo": "user",
           "columnsFrom": [
-            "CREATED_BY"
+            "CLOSED_BY"
           ],
           "columnsTo": [
             "ID"
@@ -1134,10 +973,11 @@
         }
       },
       "compositePrimaryKeys": {
-        "cost_ID": {
-          "name": "cost_ID",
+        "fiscal_quarter_YEAR_QUARTER_pk": {
+          "name": "fiscal_quarter_YEAR_QUARTER_pk",
           "columns": [
-            "ID"
+            "YEAR",
+            "QUARTER"
           ]
         }
       },
@@ -1791,164 +1631,6 @@
       "uniqueConstraints": {},
       "checkConstraint": {}
     },
-    "supplier": {
-      "name": "supplier",
-      "columns": {
-        "ID": {
-          "name": "ID",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": true
-        },
-        "TYPE": {
-          "name": "TYPE",
-          "type": "varchar(20)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'be_company'"
-        },
-        "ENTERPRISE_NUMBER": {
-          "name": "ENTERPRISE_NUMBER",
-          "type": "varchar(30)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "NAME": {
-          "name": "NAME",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "EMAIL": {
-          "name": "EMAIL",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "TELEPHONE": {
-          "name": "TELEPHONE",
-          "type": "varchar(30)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "STREET": {
-          "name": "STREET",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "HOUSE_NUMBER": {
-          "name": "HOUSE_NUMBER",
-          "type": "varchar(20)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "BOX": {
-          "name": "BOX",
-          "type": "varchar(20)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "POSTAL_CODE": {
-          "name": "POSTAL_CODE",
-          "type": "varchar(20)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "CITY": {
-          "name": "CITY",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "COUNTRY": {
-          "name": "COUNTRY",
-          "type": "varchar(2)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'BE'"
-        },
-        "DEFAULT_CATEGORY": {
-          "name": "DEFAULT_CATEGORY",
-          "type": "varchar(30)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "DEFAULT_PROFESSIONAL_USE": {
-          "name": "DEFAULT_PROFESSIONAL_USE",
-          "type": "tinyint",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 100
-        },
-        "DEFAULT_VAT_DEDUCTION": {
-          "name": "DEFAULT_VAT_DEDUCTION",
-          "type": "tinyint",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 100
-        },
-        "REMARKS": {
-          "name": "REMARKS",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "CREATED_AT": {
-          "name": "CREATED_AT",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(now())"
-        },
-        "UPDATED_AT": {
-          "name": "UPDATED_AT",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "onUpdate": true,
-          "default": "(now())"
-        }
-      },
-      "indexes": {
-        "idx_supplier_name": {
-          "name": "idx_supplier_name",
-          "columns": [
-            "NAME"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "supplier_ID": {
-          "name": "supplier_ID",
-          "columns": [
-            "ID"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraint": {}
-    },
     "user": {
       "name": "user",
       "columns": {
@@ -2024,6 +1706,13 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "CALENDAR_TOKEN": {
+          "name": "CALENDAR_TOKEN",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {},
@@ -2055,6 +1744,12 @@
           "name": "idx_user_email_unique",
           "columns": [
             "EMAIL"
+          ]
+        },
+        "idx_user_calendar_token_unique": {
+          "name": "idx_user_calendar_token_unique",
+          "columns": [
+            "CALENDAR_TOKEN"
           ]
         }
       },

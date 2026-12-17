@@ -35,7 +35,6 @@ import {
   assignmentStep,
   client,
   commission,
-  cost,
   location,
   request,
   user,
@@ -50,12 +49,10 @@ import { NotificationService } from '../notification/notification.service';
 import { Role } from '../common/enums';
 import { type PageSlice } from '../common/common.dto';
 import { text } from '../client/client.format';
-import { costFigures } from '../cost/cost.figures';
 import { toLocationResponse } from '../location/location.service';
 import {
   commissionDay,
   COUNTED_STATUSES,
-  costDay,
   dayOfEnd,
   FiscalService,
 } from '../fiscal/fiscal.service';
@@ -481,23 +478,6 @@ export class CommissionService {
     const total = (rows: typeof thisYear) =>
       rows.reduce((sum, a) => sum + Number(a.amount ?? 0), 0);
 
-    // The year's costs, by the day they're booked on: what of each counts
-    // for the work
-    const costs = await this.db
-      .select({
-        date: costDay,
-        amount: cost.amount,
-        amountIncludesVat: cost.amountIncludesVat,
-        vatRate: cost.vatRate,
-        professionalUse: cost.professionalUse,
-        vatDeduction: cost.vatDeduction,
-        validVatInvoice: cost.validVatInvoice,
-      })
-      .from(cost)
-      .where(inYear(costDay));
-    const costTotal = (rows: typeof costs) =>
-      rows.reduce((sum, c) => sum + costFigures(c).businessCost, 0);
-
     // Their days still to come, soonest first
     const periods = await this.db
       .select({
@@ -555,12 +535,6 @@ export class CommissionService {
         monthly: Array.from({ length: 12 }, (_, i) =>
           total(
             thisYear.filter((a) => Number(String(a.day).slice(5, 7)) === i + 1),
-          ),
-        ),
-        costs: costTotal(costs),
-        monthlyCosts: Array.from({ length: 12 }, (_, i) =>
-          costTotal(
-            costs.filter((c) => Number(String(c.date).slice(5, 7)) === i + 1),
           ),
         ),
       },

@@ -12,16 +12,13 @@ import {
   assignment,
   assignmentPeriod,
   commission,
-  cost,
   fiscalQuarter,
   user,
 } from '../drizzle/schema';
-import { costFigures } from '../cost/cost.figures';
 import { FiscalYearDto } from './fiscal.dto';
 
-// The fiscal year is the calendar year, in four quarters. A cost is booked on
-// its booking day (else its document's day), a commission on the day its last
-// period ends: the work is done then, so its VAT is due in that quarter (a job
+// The fiscal year is the calendar year, in four quarters. A commission is
+// booked on the day its last period ends: the work is done then, so its VAT is due in that quarter (a job
 // from 31/12 to 01/01 is the new year's).
 
 export interface Quarter {
@@ -54,9 +51,6 @@ const fromRank = (n: number): Quarter => ({
 });
 export const quarterLabel = ({ year, quarter }: Quarter) =>
   `Q${quarter} ${year}`;
-
-/** The day a cost is booked on. */
-export const costDay = sql<string>`COALESCE(${cost.bookingDate}, ${cost.date})`;
 
 /**
  * The day a commission is booked on: the end of its last period (one ending
@@ -105,9 +99,9 @@ export class FiscalService {
   }
 
   /**
-   * Every fiscal year from the first with costs or commissions up to this
+   * Every fiscal year from the first with commissions up to this
    * one (or later, when something's booked then), newest first: per quarter
-   * its revenue, costs and VAT, and whether it's closed.
+   * its revenue, and whether it's closed.
    */
   async overview(): Promise<FiscalYearDto[]> {
     const revenue = await this.db
@@ -120,17 +114,6 @@ export class FiscalService {
           ne(assignment.status, 'cancelled'),
         ),
       );
-    const costs = await this.db
-      .select({
-        day: costDay,
-        amount: cost.amount,
-        amountIncludesVat: cost.amountIncludesVat,
-        vatRate: cost.vatRate,
-        professionalUse: cost.professionalUse,
-        vatDeduction: cost.vatDeduction,
-        validVatInvoice: cost.validVatInvoice,
-      })
-      .from(cost);
     const closed = await this.db
       .select({
         year: fiscalQuarter.year,
@@ -143,10 +126,8 @@ export class FiscalService {
       .leftJoin(user, eq(user.id, fiscalQuarter.closedBy));
 
     const current = quarterOf(today());
-    const ranks = [
-      ...revenue.map((r) => r.day),
-      ...costs.map((c) => c.day),
-    ]
+    const ranks = revenue
+      .map((r) => r.day)
       .filter((day): day is string => Boolean(day))
       .map((day) => rank(quarterOf(day)));
     const first = Math.min(rank(current), ...ranks);
@@ -164,16 +145,11 @@ export class FiscalService {
         const n = rank({ year, quarter });
         const inQuarter = <T extends { day: string | null }>(rows: T[]) =>
           rows.filter((r) => r.day && rank(quarterOf(r.day)) === n);
-        const figures = inQuarter(costs).map(costFigures);
         const row = closed.find((c) => rank(c) === n);
         return {
           quarter,
           revenue: cents(
             inQuarter(revenue).reduce((s, r) => s + Number(r.amount ?? 0), 0),
-          ),
-          costs: cents(figures.reduce((s, f) => s + f.businessCost, 0)),
-          deductibleVat: cents(
-            figures.reduce((s, f) => s + f.deductibleVat, 0),
           ),
           closed: n <= lastClosed,
           closedAt: row?.closedAt ?? null,

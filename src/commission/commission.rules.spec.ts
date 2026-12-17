@@ -1,0 +1,108 @@
+import {
+  addDays,
+  daysBetween,
+  deliveryFits,
+  owedPerPerson,
+  type OwedJob,
+} from './commission.rules';
+
+describe('days', () => {
+  it('counts the days between two days, negative when later', () => {
+    expect(daysBetween('2027-07-08', '2027-07-10')).toBe(2);
+    expect(daysBetween('2027-07-10', '2027-07-08')).toBe(-2);
+    expect(daysBetween('2027-03-27', '2027-03-29')).toBe(2); // over summer time
+  });
+
+  it('adds days across months and years', () => {
+    expect(addDays('2027-12-30', 3)).toBe('2028-01-02');
+    expect(addDays('2028-03-01', -1)).toBe('2028-02-29');
+  });
+});
+
+describe('deliveryFits', () => {
+  const periods = [
+    { startAt: '2027-06-14T10:00' },
+    { startAt: '2027-06-12T14:00' },
+  ];
+
+  it('accepts a deadline on or after the first day', () => {
+    expect(deliveryFits('2027-06-12', periods)).toBe(true);
+    expect(deliveryFits('2027-07-01', periods)).toBe(true);
+  });
+
+  it('refuses a deadline before the first day', () => {
+    expect(deliveryFits('2027-06-11', periods)).toBe(false);
+  });
+
+  it('is fine without a deadline or without days', () => {
+    expect(deliveryFits(null, periods)).toBe(true);
+    expect(deliveryFits('2020-01-01', [])).toBe(true);
+  });
+});
+
+describe('owedPerPerson', () => {
+  const lotte = { id: 4, name: 'Lotte', lastname: 'Peeters' };
+  const jasper = { id: 5, name: 'Jasper', lastname: 'Claes' };
+  const job = (fields: Partial<OwedJob>): OwedJob => ({
+    assignmentId: 1,
+    assignmentTitle: 'Ceremony',
+    commissionId: 1,
+    commissionTitle: 'Wedding',
+    status: 'planned',
+    fee: 100,
+    lastEnd: null,
+    employee: lotte,
+    ...fields,
+  });
+  const now = '2027-06-20T12:00';
+
+  it('adds up the open fees per person, and what is due of them', () => {
+    const result = owedPerPerson(
+      [
+        // Done: its last day is over
+        job({ assignmentId: 1, fee: 250.1, lastEnd: '2027-06-12T23:30' }),
+        // Still to come
+        job({ assignmentId: 2, fee: 200.2, lastEnd: '2027-07-01T18:00' }),
+        // Delivered early counts as done
+        job({
+          assignmentId: 3,
+          fee: 45,
+          status: 'delivered',
+          lastEnd: '2027-07-02T18:00',
+          employee: jasper,
+        }),
+      ],
+      now,
+    );
+
+    expect(result.open).toBe(495.3);
+    expect(result.due).toBe(295.1);
+    // The most due first
+    expect(result.items.map((p) => p.employee.id)).toEqual([4, 5]);
+    expect(result.items[0]).toMatchObject({ open: 450.3, due: 250.1 });
+    expect(result.items[0].jobs.map((j) => [j.assignmentId, j.due])).toEqual([
+      [1, true],
+      [2, false],
+    ]);
+    expect(result.items[1]).toMatchObject({ open: 45, due: 45 });
+  });
+
+  it('counts a job ending right now as done, one without days as not yet', () => {
+    const result = owedPerPerson(
+      [
+        job({ assignmentId: 1, lastEnd: now }),
+        job({ assignmentId: 2, lastEnd: null }),
+      ],
+      now,
+    );
+    expect(result.items[0].jobs.map((j) => [j.assignmentId, j.due])).toEqual([
+      [1, true],
+      [2, false],
+    ]);
+    expect(result.due).toBe(100);
+  });
+
+  it('owes nothing without jobs', () => {
+    expect(owedPerPerson([], now)).toEqual({ items: [], open: 0, due: 0 });
+  });
+});

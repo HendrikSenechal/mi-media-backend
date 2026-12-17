@@ -4,6 +4,7 @@ import {
   varchar,
   int,
   bigint,
+  date,
   datetime,
   decimal,
   timestamp,
@@ -351,7 +352,10 @@ export const commission = mysqlTable(
       () => location.id,
       { onDelete: 'set null', onUpdate: 'restrict' },
     ),
-    // The payment, apart from the production: invoiced, then paid
+    // The payment, apart from the production: invoiced, then paid. The
+    // invoice itself is made in the accountant's software; this is its number
+    // there, to find it back.
+    invoiceNumber: varchar('INVOICE_NUMBER', { length: 50 }),
     invoicedAt: datetime('INVOICED_AT', { mode: 'string' }),
     paidAt: datetime('PAID_AT', { mode: 'string' }),
     createdBy: bigint('CREATED_BY', { mode: 'number' }).references(
@@ -413,6 +417,14 @@ export const assignment = mysqlTable(
     ),
     // A price for this assignment on its own (optional)
     amount: decimal('AMOUNT', { precision: 10, scale: 2, mode: 'number' }),
+    // What the one doing it gets for it (a subcontractor's fee), and when
+    // that was paid to them
+    fee: decimal('FEE', { precision: 10, scale: 2, mode: 'number' }),
+    feePaidAt: datetime('FEE_PAID_AT', { mode: 'string' }),
+    // The delivery agreed with the client: the last day, and how many photos
+    // or videos
+    deliveryDue: date('DELIVERY_DUE', { mode: 'string' }),
+    deliverables: smallint('DELIVERABLES'),
     createdAt: timestamp('CREATED_AT', { mode: 'string' })
       .defaultNow()
       .notNull(),
@@ -424,6 +436,7 @@ export const assignment = mysqlTable(
   (table) => [
     index('idx_assignment_commission').on(table.commissionId),
     index('idx_assignment_employee').on(table.employeeId),
+    index('idx_assignment_delivery').on(table.deliveryDue),
   ],
 );
 

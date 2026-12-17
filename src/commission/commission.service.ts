@@ -14,8 +14,11 @@ import {
   gt,
   gte,
   inArray,
+  isNotNull,
+  isNull,
   like,
   lt,
+  lte,
   ne,
   max,
   min,
@@ -25,6 +28,7 @@ import {
   sum,
   type SQL,
 } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/mysql-core';
 import {
   type DatabaseProvider,
   InjectDrizzle,
@@ -58,6 +62,7 @@ import {
 } from '../fiscal/fiscal.service';
 import {
   ASSIGNMENT_STEPS,
+  AssignmentConflictDto,
   AssignmentInputDto,
   AssignmentResponseDto,
   CalendarItemDto,
@@ -65,18 +70,40 @@ import {
   CommissionSummaryDto,
   CreateCommissionDto,
   DashboardResponseDto,
+  DeliveryDto,
+  DoubleBookingDto,
   EmployeeOptionDto,
   MyAssignmentDto,
+  OwedListDto,
   PeriodInputDto,
   UpdateAssignmentDto,
   UpdateCommissionDto,
 } from './commission.dto';
+import {
+  addDays,
+  daysBetween,
+  deliveryFits,
+  owedPerPerson,
+} from './commission.rules';
 
-// Who does something: assigning employees is for administrators and managers
+// Who does something: assigning employees, and their fees, is for
+// administrators and managers
 export interface Actor {
   id: number;
   canAssign: boolean;
 }
+
+// Commissions that no longer take place: their jobs don't clash with others
+const INACTIVE_COMMISSION: CommissionStatus[] = ['cancelled', 'declined'];
+
+// Two sides of a double booking: a period of one job, and one of another job
+// of the same person
+const ownPeriod = alias(assignmentPeriod, 'own_period');
+const ownJob = alias(assignment, 'own_job');
+const ownCommission = alias(commission, 'own_commission');
+const otherPeriod = alias(assignmentPeriod, 'other_period');
+const otherJob = alias(assignment, 'other_job');
+const otherCommission = alias(commission, 'other_commission');
 
 // Roles that can do an assignment (clients can't)
 const EMPLOYEE_ROLES = [
@@ -201,7 +228,11 @@ export class CommissionService {
     if (term) {
       const pattern = `%${term.replace(/[\\%_]/g, '\\$&')}%`;
       conditions.push(
-        or(like(commission.title, pattern), like(client.name, pattern))!,
+        or(
+          like(commission.title, pattern),
+          like(client.name, pattern),
+          like(commission.invoiceNumber, pattern),
+        )!,
       );
     }
     if (filter.year !== undefined) {
@@ -446,12 +477,13 @@ export class CommissionService {
   }
 
   /**
-   * The dashboard: a fiscal year's figures (this one when left out), and the
-   * coming commissions `userId` works on (an assignment of theirs with a day
-   * still to come).
+   * The dashboard: a fiscal year's figures (this one when left out; only
+   * with `withFigures`), and the coming commissions `userId` works on (an
+   * assignment of theirs with a day still to come).
    */
   async dashboard(
     userId: number,
+    withFigures: boolean,
     fiscalYear?: number,
   ): Promise<DashboardResponseDto> {
     const year = fiscalYear ?? Number(localNow().slice(0, 4));
@@ -460,21 +492,27 @@ export class CommissionService {
 
     // Each assignment once, on the day its commission is booked: when that
     // ends
-    const thisYear = await this.db
-      .select({
-        amount: assignment.amount,
-        invoicedAt: commission.invoicedAt,
-        day: commissionDay,
-      })
-      .from(assignment)
-      .innerJoin(commission, eq(commission.id, assignment.commissionId))
-      .where(
-        and(
-          inArray(commission.status, [...COUNTED_STATUSES]),
-          ne(assignment.status, 'cancelled'),
-          inYear(commissionDay),
-        ),
-      );
+    const thisYear: {
+      amount: number | null;
+      invoicedAt: string | null;
+      day: string | null;
+    }[] = withFigures
+      ? await this.db
+          .select({
+            amount: assignment.amount,
+            invoicedAt: commission.invoicedAt,
+            day: commissionDay,
+          })
+          .from(assignment)
+          .innerJoin(commission, eq(commission.id, assignment.commissionId))
+          .where(
+            and(
+              inArray(commission.status, [...COUNTED_STATUSES]),
+              ne(assignment.status, 'cancelled'),
+              inYear(commissionDay),
+            ),
+          )
+      : [];
     const total = (rows: typeof thisYear) =>
       rows.reduce((sum, a) => sum + Number(a.amount ?? 0), 0);
 
@@ -527,17 +565,21 @@ export class CommissionService {
     }
 
     return {
-      figures: {
-        year,
-        revenue: total(thisYear),
-        invoiced: total(thisYear.filter((a) => a.invoicedAt)),
-        // January to December, by the month its commission ends in
-        monthly: Array.from({ length: 12 }, (_, i) =>
-          total(
-            thisYear.filter((a) => Number(String(a.day).slice(5, 7)) === i + 1),
-          ),
-        ),
-      },
+      figures: withFigures
+        ? {
+            year,
+            revenue: total(thisYear),
+            invoiced: total(thisYear.filter((a) => a.invoicedAt)),
+            // January to December, by the month its commission ends in
+            monthly: Array.from({ length: 12 }, (_, i) =>
+              total(
+                thisYear.filter(
+                  (a) => Number(String(a.day).slice(5, 7)) === i + 1,
+                ),
+              ),
+            ),
+          }
+        : null,
       upcoming: [...upcoming.values()],
     };
   }
@@ -604,8 +646,13 @@ export class CommissionService {
     await this.assertClient(dto.clientId);
     if (dto.locationId) await this.assertLocations([dto.locationId]);
     const assignments = dto.assignments ?? [];
-    if (assignments.some((a) => a.employeeId)) assertCanAssign(actor);
-    for (const input of assignments) await this.assertAssignment(input);
+    if (assignments.some((a) => a.employeeId || setsFee(a))) {
+      assertCanAssign(actor);
+    }
+    for (const input of assignments) {
+      await this.assertAssignment(input);
+      assertTerms(input);
+    }
     await this.fiscal.assertOpen(
       lastDay(assignments.flatMap((a) => a.periods)),
     );
@@ -667,7 +714,9 @@ export class CommissionService {
         dto.status !== found.status &&
         !(counted(dto.status) && counted(found.status))) ||
       (dto.invoicedAt !== undefined &&
-        (dto.invoicedAt || null) !== found.invoicedAt)
+        (dto.invoicedAt || null) !== found.invoicedAt) ||
+      (dto.invoiceNumber !== undefined &&
+        text(dto.invoiceNumber) !== found.invoiceNumber)
     ) {
       await this.fiscal.assertOpen(found.bookedOn);
     }
@@ -706,8 +755,9 @@ export class CommissionService {
     actor: Actor,
   ): Promise<AssignmentResponseDto> {
     const found = await this.getById(commissionId);
-    if (dto.employeeId) assertCanAssign(actor);
+    if (dto.employeeId || setsFee(dto)) assertCanAssign(actor);
     await this.assertAssignment(dto);
+    assertTerms(dto);
     await this.fiscal.assertOpen(
       found.bookedOn,
       lastDay([...found.assignments.flatMap((a) => a.periods), ...dto.periods]),
@@ -736,12 +786,24 @@ export class CommissionService {
     const before = found.employee?.id ?? null;
     const reassigned =
       dto.employeeId !== undefined && (dto.employeeId ?? null) !== before;
-    if (reassigned) assertCanAssign(actor);
+    // Its fee changes only by who may assign (sent back unchanged is fine)
+    const feeChanged =
+      (dto.fee !== undefined && (dto.fee ?? null) !== found.fee) ||
+      (dto.feePaidAt !== undefined &&
+        (dto.feePaidAt || null) !== found.feePaidAt);
+    if (reassigned || feeChanged) assertCanAssign(actor);
     // Another kind of work keeps its step only when that kind has it too
     await this.assertAssignment(
       { ...dto, status: dto.status ?? found.status },
       found.type,
     );
+    assertTerms({
+      fee: dto.fee !== undefined ? dto.fee : found.fee,
+      feePaidAt: dto.feePaidAt !== undefined ? dto.feePaidAt : found.feePaidAt,
+      deliveryDue:
+        dto.deliveryDue !== undefined ? dto.deliveryDue : found.deliveryDue,
+      periods: dto.periods ?? found.periods,
+    });
     // Its price, days and whether it's cancelled stay in a closed quarter
     const samePeriods =
       dto.periods === undefined ||
@@ -1017,6 +1079,10 @@ export class CommissionService {
           telephone: row.telephone,
         },
         location: row.location ? toLocationResponse(row.location) : null,
+        fee: a.fee === null ? null : Number(a.fee),
+        feePaidAt: a.feePaidAt ? a.feePaidAt.slice(0, 10) : null,
+        deliveryDue: a.deliveryDue,
+        deliverables: a.deliverables,
       };
     });
   }
@@ -1094,6 +1160,8 @@ export class CommissionService {
       )
       .orderBy(asc(assignmentStep.reachedAt), asc(assignmentStep.id));
 
+    const conflicts = await this.conflictsOf(rows.map((r) => r.assignment.id));
+
     const assignments = rows.map(({ assignment: a, ...row }) => ({
       id: a.id,
       commissionId: a.commissionId,
@@ -1113,6 +1181,10 @@ export class CommissionService {
             }
           : null,
       amount: a.amount === null ? null : Number(a.amount),
+      fee: a.fee === null ? null : Number(a.fee),
+      feePaidAt: a.feePaidAt ? a.feePaidAt.slice(0, 10) : null,
+      deliveryDue: a.deliveryDue,
+      deliverables: a.deliverables,
       response: a.response,
       periods: periods
         .filter((p) => p.assignmentId === a.id)
@@ -1121,11 +1193,249 @@ export class CommissionService {
           startAt: fromDb(p.startAt),
           endAt: fromDb(p.endAt),
         })),
+      conflicts: conflicts.get(a.id) ?? [],
     }));
     // Assignments in the order of their first day
     return assignments.sort((x, y) =>
       (x.periods[0]?.startAt ?? '').localeCompare(y.periods[0]?.startAt ?? ''),
     );
+  }
+
+  /**
+   * Every double booking from `from` (a day) on: two jobs of the same
+   * person whose periods overlap. Each pair of periods once, soonest first.
+   */
+  async doubleBookings(from: string): Promise<DoubleBookingDto[]> {
+    const rows = await this.overlapping(
+      and(lt(ownJob.id, otherJob.id), gt(ownPeriod.endAt, `${from} 00:00:00`))!,
+    );
+    const items = rows.map((row) => ({
+      employee: {
+        id: row.employeeId,
+        name: row.employeeName,
+        lastname: row.employeeLastname ?? '',
+      },
+      first: ownSide(row),
+      second: otherSide(row),
+    }));
+    const start = (item: DoubleBookingDto) =>
+      [item.first.startAt, item.second.startAt].sort()[0];
+    return items.sort((a, b) => start(a).localeCompare(start(b)));
+  }
+
+  /**
+   * What's still owed to the ones doing the jobs: every unpaid fee on a job
+   * that takes place (cancelled jobs and commissions left aside), per person.
+   */
+  async owed(): Promise<OwedListDto> {
+    const rows = await this.db
+      .select({
+        assignmentId: assignment.id,
+        assignmentTitle: assignment.title,
+        status: assignment.status,
+        fee: assignment.fee,
+        commissionId: commission.id,
+        commissionTitle: commission.title,
+        employeeId: user.id,
+        employeeName: user.name,
+        employeeLastname: user.lastname,
+        lastEnd: max(assignmentPeriod.endAt),
+      })
+      .from(assignment)
+      .innerJoin(commission, eq(commission.id, assignment.commissionId))
+      .innerJoin(user, eq(user.id, assignment.employeeId))
+      .leftJoin(
+        assignmentPeriod,
+        eq(assignmentPeriod.assignmentId, assignment.id),
+      )
+      .where(
+        and(
+          isNotNull(assignment.fee),
+          gt(assignment.fee, 0),
+          isNull(assignment.feePaidAt),
+          ne(assignment.status, 'cancelled'),
+          notInArray(commission.status, INACTIVE_COMMISSION),
+        ),
+      )
+      .groupBy(assignment.id, commission.id, user.id);
+
+    return owedPerPerson(
+      rows.map((row) => ({
+        assignmentId: row.assignmentId,
+        assignmentTitle: row.assignmentTitle,
+        commissionId: row.commissionId,
+        commissionTitle: row.commissionTitle,
+        status: row.status,
+        fee: Number(row.fee),
+        lastEnd: row.lastEnd ? fromDb(String(row.lastEnd)) : null,
+        employee: {
+          id: row.employeeId,
+          name: row.employeeName,
+          lastname: row.employeeLastname ?? '',
+        },
+      })),
+      fromDb(localNow()),
+    );
+  }
+
+  /**
+   * Marks these assignments' fees as paid (on `paidAt`, today when left
+   * out); ones already paid keep their day. Every one needs a fee.
+   */
+  async payFees(ids: number[], paidAt?: string): Promise<OwedListDto> {
+    const today = localNow().slice(0, 10);
+    if (paidAt && paidAt > today) {
+      throw new BadRequestException('A fee cannot be paid in the future');
+    }
+    const unique = [...new Set(ids)];
+    const found = await this.db
+      .select({ id: assignment.id })
+      .from(assignment)
+      .where(and(inArray(assignment.id, unique), isNotNull(assignment.fee)));
+    const missing = unique.filter((id) => !found.some((f) => f.id === id));
+    if (missing.length) {
+      throw new BadRequestException(
+        `No fee to pay on assignment ${missing.join(', ')}`,
+      );
+    }
+    await this.db
+      .update(assignment)
+      .set({ feePaidAt: date(paidAt ?? today) })
+      .where(and(inArray(assignment.id, unique), isNull(assignment.feePaidAt)));
+    return this.owed();
+  }
+
+  /**
+   * The deliveries still to make for confirmed commissions that are late or
+   * due within `within` days, most urgent first.
+   */
+  async deliveries(within: number): Promise<DeliveryDto[]> {
+    const today = localNow().slice(0, 10);
+    const rows = await this.db
+      .select({
+        assignment,
+        commissionTitle: commission.title,
+        clientId: client.id,
+        clientName: client.name,
+        employeeName: user.name,
+        employeeLastname: user.lastname,
+      })
+      .from(assignment)
+      .innerJoin(commission, eq(commission.id, assignment.commissionId))
+      .innerJoin(client, eq(client.id, commission.clientId))
+      .leftJoin(user, eq(user.id, assignment.employeeId))
+      .where(
+        and(
+          isNotNull(assignment.deliveryDue),
+          lte(assignment.deliveryDue, addDays(today, within)),
+          notInArray(assignment.status, ['delivered', 'cancelled']),
+          eq(commission.status, 'confirmed'),
+        ),
+      )
+      .orderBy(asc(assignment.deliveryDue), asc(assignment.id));
+
+    return rows.map(({ assignment: a, ...row }) => ({
+      assignmentId: a.id,
+      assignmentTitle: a.title,
+      type: a.type,
+      status: a.status,
+      commissionId: a.commissionId,
+      commissionTitle: row.commissionTitle,
+      client: { id: row.clientId, name: row.clientName },
+      employee:
+        a.employeeId !== null && row.employeeName !== null
+          ? {
+              id: a.employeeId,
+              name: row.employeeName,
+              lastname: row.employeeLastname ?? '',
+            }
+          : null,
+      deliveryDue: a.deliveryDue!,
+      deliverables: a.deliverables,
+      daysLeft: daysBetween(today, a.deliveryDue!),
+    }));
+  }
+
+  /**
+   * Per assignment, the other jobs of its employee that overlap one of its
+   * periods: its double bookings.
+   */
+  private async conflictsOf(
+    ids: number[],
+  ): Promise<Map<number, AssignmentConflictDto[]>> {
+    const found = new Map<number, AssignmentConflictDto[]>();
+    if (!ids.length) return found;
+    const rows = await this.overlapping(inArray(ownJob.id, ids));
+    const seen = new Set<string>();
+    for (const row of rows) {
+      // An other period overlapping several of its own counts once
+      const key = `${row.ownId}:${row.otherPeriodId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      found.set(row.ownId, [...(found.get(row.ownId) ?? []), otherSide(row)]);
+    }
+    return found;
+  }
+
+  /**
+   * Pairs of periods of two different jobs of the same person that overlap,
+   * where `condition` holds. Cancelled jobs, and the jobs of cancelled or
+   * declined commissions, never clash.
+   */
+  private overlapping(condition: SQL) {
+    return this.db
+      .select({
+        ownId: ownJob.id,
+        ownTitle: ownJob.title,
+        ownCommissionId: ownCommission.id,
+        ownCommissionTitle: ownCommission.title,
+        ownStartAt: ownPeriod.startAt,
+        ownEndAt: ownPeriod.endAt,
+        otherId: otherJob.id,
+        otherTitle: otherJob.title,
+        otherCommissionId: otherCommission.id,
+        otherCommissionTitle: otherCommission.title,
+        otherPeriodId: otherPeriod.id,
+        otherStartAt: otherPeriod.startAt,
+        otherEndAt: otherPeriod.endAt,
+        employeeId: user.id,
+        employeeName: user.name,
+        employeeLastname: user.lastname,
+      })
+      .from(ownPeriod)
+      .innerJoin(ownJob, eq(ownJob.id, ownPeriod.assignmentId))
+      .innerJoin(ownCommission, eq(ownCommission.id, ownJob.commissionId))
+      .innerJoin(
+        otherJob,
+        and(
+          eq(otherJob.employeeId, ownJob.employeeId),
+          ne(otherJob.id, ownJob.id),
+        ),
+      )
+      .innerJoin(
+        otherPeriod,
+        and(
+          eq(otherPeriod.assignmentId, otherJob.id),
+          lt(otherPeriod.startAt, ownPeriod.endAt),
+          gt(otherPeriod.endAt, ownPeriod.startAt),
+        ),
+      )
+      .innerJoin(otherCommission, eq(otherCommission.id, otherJob.commissionId))
+      .innerJoin(user, eq(user.id, ownJob.employeeId))
+      .where(
+        and(
+          condition,
+          ne(ownJob.status, 'cancelled'),
+          ne(otherJob.status, 'cancelled'),
+          notInArray(ownCommission.status, INACTIVE_COMMISSION),
+          notInArray(otherCommission.status, INACTIVE_COMMISSION),
+        ),
+      )
+      .orderBy(
+        asc(ownPeriod.startAt),
+        asc(otherPeriod.startAt),
+        asc(otherPeriod.id),
+      );
   }
 
   private async assertClient(id: number) {
@@ -1309,6 +1619,8 @@ function commissionValues(
   if (dto.category !== undefined) changes.category = dto.category;
   if (dto.status !== undefined) changes.status = dto.status;
   if (dto.locationId !== undefined) changes.locationId = dto.locationId;
+  if (dto.invoiceNumber !== undefined)
+    changes.invoiceNumber = text(dto.invoiceNumber);
   if (dto.invoicedAt !== undefined) changes.invoicedAt = date(dto.invoicedAt);
   if (dto.paidAt !== undefined) changes.paidAt = date(dto.paidAt);
   return changes;
@@ -1324,7 +1636,37 @@ function assignmentValues(
   if (dto.status !== undefined) changes.status = dto.status;
   if (dto.employeeId !== undefined) changes.employeeId = dto.employeeId;
   if (dto.amount !== undefined) changes.amount = dto.amount;
+  if (dto.fee !== undefined) changes.fee = dto.fee;
+  if (dto.feePaidAt !== undefined) changes.feePaidAt = date(dto.feePaidAt);
+  if (dto.deliveryDue !== undefined)
+    changes.deliveryDue = dto.deliveryDue || null;
+  if (dto.deliverables !== undefined) changes.deliverables = dto.deliverables;
   return changes;
+}
+
+/** Whether these values set a fee or its payment (not just leave them empty). */
+const setsFee = (dto: UpdateAssignmentDto) =>
+  (dto.fee !== undefined && dto.fee !== null) ||
+  (dto.feePaidAt !== undefined && dto.feePaidAt !== null);
+
+/**
+ * An assignment's terms hang together: a fee is paid only when there is one,
+ * and it can't be delivered before its first day.
+ */
+function assertTerms(values: {
+  fee?: number | null;
+  feePaidAt?: string | null;
+  deliveryDue?: string | null;
+  periods?: { startAt: string }[];
+}) {
+  if (values.feePaidAt && (values.fee === undefined || values.fee === null)) {
+    throw new BadRequestException('A fee can only be paid when there is one');
+  }
+  if (!deliveryFits(values.deliveryDue, values.periods ?? [])) {
+    throw new BadRequestException(
+      'The delivery deadline lies before the first day of the assignment',
+    );
+  }
 }
 
 const TYPE_ORDER: AssignmentType[] = ['photo', 'video', 'clips'];
@@ -1356,6 +1698,7 @@ function toSummary(
     status: c.status,
     client: { id: c.clientId, name: clientName },
     requestId: c.requestId,
+    invoiceNumber: c.invoiceNumber,
     invoicedAt: c.invoicedAt ? c.invoicedAt.slice(0, 10) : null,
     paidAt: c.paidAt ? c.paidAt.slice(0, 10) : null,
     createdAt: c.createdAt,
@@ -1364,6 +1707,38 @@ function toSummary(
     locked: closed(extra.lastEnd ? dayOfEnd(extra.lastEnd) : null),
   };
 }
+
+// The two jobs of a double booking, each with its overlapping period
+type Overlap = {
+  ownId: number;
+  ownTitle: string;
+  ownCommissionId: number;
+  ownCommissionTitle: string;
+  ownStartAt: string;
+  ownEndAt: string;
+  otherId: number;
+  otherTitle: string;
+  otherCommissionId: number;
+  otherCommissionTitle: string;
+  otherStartAt: string;
+  otherEndAt: string;
+};
+const ownSide = (row: Overlap): AssignmentConflictDto => ({
+  assignmentId: row.ownId,
+  assignmentTitle: row.ownTitle,
+  commissionId: row.ownCommissionId,
+  commissionTitle: row.ownCommissionTitle,
+  startAt: fromDb(String(row.ownStartAt)),
+  endAt: fromDb(String(row.ownEndAt)),
+});
+const otherSide = (row: Overlap): AssignmentConflictDto => ({
+  assignmentId: row.otherId,
+  assignmentTitle: row.otherTitle,
+  commissionId: row.otherCommissionId,
+  commissionTitle: row.otherCommissionTitle,
+  startAt: fromDb(String(row.otherStartAt)),
+  endAt: fromDb(String(row.otherEndAt)),
+});
 
 // The day the last of these periods counts for, none without periods
 const lastDay = (periods: { endAt: string }[]) => {

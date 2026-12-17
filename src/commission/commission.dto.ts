@@ -117,6 +117,52 @@ export class AssignmentInputDto {
   @Max(99999999)
   amount?: number | null;
 
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    example: 250,
+    description:
+      'What the one doing it gets for it (administrators and managers only)',
+  })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(99999999)
+  fee?: number | null;
+
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    example: '2027-07-05',
+    description:
+      'When the fee was paid to them (administrators and managers only)',
+  })
+  @IsOptional()
+  @Matches(DATE, { message: 'feePaidAt must look like 2027-07-05' })
+  feePaidAt?: string | null;
+
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    example: '2027-07-10',
+    description: 'The last day to deliver to the client',
+  })
+  @IsOptional()
+  @Matches(DATE, { message: 'deliveryDue must look like 2027-07-10' })
+  deliveryDue?: string | null;
+
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    example: 150,
+    description: 'How many photos or videos were agreed on',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(32767)
+  deliverables?: number | null;
+
   @ApiProperty({ type: [PeriodInputDto] })
   @IsArray()
   @ArrayMinSize(1)
@@ -158,6 +204,17 @@ export class CommissionFieldsDto {
   @IsOptional()
   @IsInt()
   locationId?: number | null;
+
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    example: 'F2027-0042',
+    description: "The invoice's number in the accountant's software",
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  invoiceNumber?: string | null;
 
   @ApiProperty({ required: false, nullable: true, example: '2027-07-01' })
   @IsOptional()
@@ -239,6 +296,30 @@ export class AssignmentStepDto {
   reachedAt: string;
 }
 
+/** Another job of the same person at the same time. */
+export class AssignmentConflictDto {
+  @ApiProperty({ example: 87, description: 'The other assignment' })
+  assignmentId: number;
+
+  @ApiProperty({ example: 'Ceremony' })
+  assignmentTitle: string;
+
+  @ApiProperty({ example: 41 })
+  commissionId: number;
+
+  @ApiProperty({ example: 'Wedding Lotte & Pieter' })
+  commissionTitle: string;
+
+  @ApiProperty({
+    example: '2027-06-12T14:00',
+    description: 'Its period that overlaps (local time)',
+  })
+  startAt: string;
+
+  @ApiProperty({ example: '2027-06-12T23:30' })
+  endAt: string;
+}
+
 export class AssignmentResponseDto {
   @ApiProperty()
   id: number;
@@ -274,6 +355,22 @@ export class AssignmentResponseDto {
   amount: number | null;
 
   @ApiProperty({
+    nullable: true,
+    type: Number,
+    description: 'What the one doing it gets for it',
+  })
+  fee: number | null;
+
+  @ApiProperty({ nullable: true, type: String, example: '2027-07-05' })
+  feePaidAt: string | null;
+
+  @ApiProperty({ nullable: true, type: String, example: '2027-07-10' })
+  deliveryDue: string | null;
+
+  @ApiProperty({ nullable: true, type: Number, example: 150 })
+  deliverables: number | null;
+
+  @ApiProperty({
     enum: ['pending', 'accepted'],
     nullable: true,
     description:
@@ -283,6 +380,13 @@ export class AssignmentResponseDto {
 
   @ApiProperty({ type: [PeriodResponseDto] })
   periods: PeriodResponseDto[];
+
+  @ApiProperty({
+    type: [AssignmentConflictDto],
+    description:
+      "The employee's other jobs at the same time (double bookings); cancelled ones left aside",
+  })
+  conflicts: AssignmentConflictDto[];
 }
 
 export class CommissionRefDto {
@@ -317,6 +421,9 @@ export class CommissionSummaryDto {
     description: 'The prices of its assignments added up',
   })
   totalAmount: number;
+
+  @ApiProperty({ nullable: true, type: String, example: 'F2027-0042' })
+  invoiceNumber: string | null;
 
   @ApiProperty({ nullable: true, type: String })
   invoicedAt: string | null;
@@ -471,8 +578,13 @@ export class UpcomingCommissionDto {
 }
 
 export class DashboardResponseDto {
-  @ApiProperty({ type: DashboardFiguresDto })
-  figures: DashboardFiguresDto;
+  @ApiProperty({
+    type: DashboardFiguresDto,
+    nullable: true,
+    description:
+      'Only for administrators, managers and editors; none for employees and clients',
+  })
+  figures: DashboardFiguresDto | null;
 
   @ApiProperty({
     type: UpcomingCommissionDto,
@@ -553,7 +665,10 @@ export class MyClientDto {
   telephone: string | null;
 }
 
-/** A job as the employee on it sees it: no prices. */
+/**
+ * A job as the employee on it sees it: not what the client pays, but their
+ * own fee and the delivery agreed on.
+ */
 export class MyAssignmentDto {
   @ApiProperty()
   id: number;
@@ -594,9 +709,185 @@ export class MyAssignmentDto {
 
   @ApiProperty({ nullable: true, type: LocationResponseDto })
   location: LocationResponseDto | null;
+
+  @ApiProperty({
+    nullable: true,
+    type: Number,
+    description: 'What you get for it',
+  })
+  fee: number | null;
+
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: '2027-07-05',
+    description: 'When your fee was paid',
+  })
+  feePaidAt: string | null;
+
+  @ApiProperty({ nullable: true, type: String, example: '2027-07-10' })
+  deliveryDue: string | null;
+
+  @ApiProperty({ nullable: true, type: Number, example: 150 })
+  deliverables: number | null;
 }
 
 export class MyAssignmentListDto {
   @ApiProperty({ type: [MyAssignmentDto] })
   items: MyAssignmentDto[];
+}
+
+// ---- Fees owed to the ones doing the jobs ----
+
+export class OwedJobDto {
+  @ApiProperty({ example: 87, description: 'The assignment' })
+  assignmentId: number;
+
+  @ApiProperty({ example: 'Ceremony' })
+  assignmentTitle: string;
+
+  @ApiProperty({ example: 41 })
+  commissionId: number;
+
+  @ApiProperty({ example: 'Wedding Lotte & Pieter' })
+  commissionTitle: string;
+
+  @ApiProperty({ enum: ASSIGNMENT_STATUSES })
+  status: AssignmentStatus;
+
+  @ApiProperty({ example: 250 })
+  fee: number;
+
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: '2027-06-12T23:30',
+    description: 'When its last day ends (local time)',
+  })
+  lastEnd: string | null;
+
+  @ApiProperty({
+    description:
+      'The work is done (its last day is over, or it is delivered): the fee is due',
+  })
+  due: boolean;
+}
+
+export class OwedPersonDto {
+  @ApiProperty({ type: EmployeeDto })
+  employee: EmployeeDto;
+
+  @ApiProperty({ example: 695, description: 'Every unpaid fee added up' })
+  open: number;
+
+  @ApiProperty({
+    example: 445,
+    description: 'Of that, the fees for work already done',
+  })
+  due: number;
+
+  @ApiProperty({ type: [OwedJobDto], description: 'Soonest first' })
+  jobs: OwedJobDto[];
+}
+
+export class OwedListDto {
+  @ApiProperty({
+    type: [OwedPersonDto],
+    description: 'Everyone with an unpaid fee, by what is due',
+  })
+  items: OwedPersonDto[];
+
+  @ApiProperty({ example: 695 })
+  open: number;
+
+  @ApiProperty({ example: 445 })
+  due: number;
+}
+
+export class PayFeesDto {
+  @ApiProperty({ type: [Number], example: [87, 91] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @IsInt({ each: true })
+  assignmentIds: number[];
+
+  @ApiProperty({
+    required: false,
+    example: '2027-07-05',
+    description: 'The day they were paid; today when left out',
+  })
+  @IsOptional()
+  @Matches(DATE, { message: 'paidAt must look like 2027-07-05' })
+  paidAt?: string;
+}
+
+// ---- Double bookings ----
+
+export class DoubleBookingDto {
+  @ApiProperty({ type: EmployeeDto })
+  employee: EmployeeDto;
+
+  @ApiProperty({ type: AssignmentConflictDto })
+  first: AssignmentConflictDto;
+
+  @ApiProperty({ type: AssignmentConflictDto })
+  second: AssignmentConflictDto;
+}
+
+export class DoubleBookingListDto {
+  @ApiProperty({
+    type: [DoubleBookingDto],
+    description: 'Each pair of overlapping periods once, soonest first',
+  })
+  items: DoubleBookingDto[];
+}
+
+// ---- Deliveries ----
+
+export class DeliveryDto {
+  @ApiProperty({ example: 87, description: 'The assignment' })
+  assignmentId: number;
+
+  @ApiProperty({ example: 'Ceremony' })
+  assignmentTitle: string;
+
+  @ApiProperty({ enum: ASSIGNMENT_TYPES })
+  type: AssignmentType;
+
+  @ApiProperty({ enum: ASSIGNMENT_STATUSES })
+  status: AssignmentStatus;
+
+  @ApiProperty({ example: 41 })
+  commissionId: number;
+
+  @ApiProperty({ example: 'Wedding Lotte & Pieter' })
+  commissionTitle: string;
+
+  @ApiProperty({ type: CommissionRefDto })
+  client: CommissionRefDto;
+
+  @ApiProperty({ nullable: true, type: EmployeeDto })
+  employee: EmployeeDto | null;
+
+  @ApiProperty({ example: '2027-07-10' })
+  deliveryDue: string;
+
+  @ApiProperty({ nullable: true, type: Number, example: 150 })
+  deliverables: number | null;
+
+  @ApiProperty({
+    example: -2,
+    description: 'Days left until the deadline; negative: that many days late',
+  })
+  daysLeft: number;
+}
+
+export class DeliveryListDto {
+  @ApiProperty({
+    type: [DeliveryDto],
+    description:
+      'Not yet delivered, late or due within the days asked for, most urgent first',
+  })
+  items: DeliveryDto[];
 }

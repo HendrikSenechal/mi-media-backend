@@ -23,7 +23,11 @@ import {
   CommissionResponseDto,
   CreateCommissionDto,
   DashboardResponseDto,
+  DeliveryListDto,
+  DoubleBookingListDto,
   EmployeeOptionListDto,
+  OwedListDto,
+  PayFeesDto,
   UpdateAssignmentDto,
   UpdateCommissionDto,
 } from './commission.dto';
@@ -34,14 +38,20 @@ import { Role } from '../common/enums';
 import { ApiPageQuery, pageSlice } from '../common/common.dto';
 import { type CommissionStatus } from '../drizzle/schema';
 
-// Who's doing it, and whether they may assign employees (administrators and
-// managers)
+// Who's doing it, and whether they may assign employees and set their fees
+// (administrators and managers)
 const actor = (current: Session): Actor => ({
   id: current.id,
   canAssign: current.roles.some(
     (role) => role === Role.ADMINISTRATOR || role === Role.MANAGER,
   ),
 });
+
+// Who sees the business's figures; employees (subcontractors) and clients
+// don't
+const FIGURES_ROLES: string[] = [Role.ADMINISTRATOR, Role.MANAGER, Role.EDITOR];
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 @ApiTags('Commissions')
 @ApiBearerAuth()
@@ -104,10 +114,11 @@ export class CommissionController {
     return { items: await this.commissionService.calendar(from, to) };
   }
 
-  // Every signed-in role, for now (the figures too)
+  // Every signed-in role; the figures only for those running the business
   @ApiResponse({
     status: 200,
-    description: "This year's figures and the coming commissions you work on",
+    description:
+      "This year's figures (administrators, managers and editors) and the coming commissions you work on",
     type: DashboardResponseDto,
   })
   @Roles(
@@ -130,8 +141,85 @@ export class CommissionController {
   ): Promise<DashboardResponseDto> {
     return this.commissionService.dashboard(
       current.id,
+      current.roles.some((role) => FIGURES_ROLES.includes(role)),
       year && /^\d{4}$/.test(year) ? Number(year) : undefined,
     );
+  }
+
+  // The routes below are declared before GET :id, so their names aren't
+  // parsed as an id
+
+  @ApiResponse({
+    status: 200,
+    description:
+      'What is still owed to the ones doing the jobs: unpaid fees per person',
+    type: OwedListDto,
+  })
+  @Roles(Role.ADMINISTRATOR, Role.MANAGER)
+  @Get('fees')
+  owed(): Promise<OwedListDto> {
+    return this.commissionService.owed();
+  }
+
+  @ApiResponse({
+    status: 201,
+    description: 'These fees marked as paid; what is still owed',
+    type: OwedListDto,
+  })
+  @ApiResponse({ status: 400, description: 'One of them has no fee' })
+  @Roles(Role.ADMINISTRATOR, Role.MANAGER)
+  @Post('fees/paid')
+  payFees(@Body() dto: PayFeesDto): Promise<OwedListDto> {
+    return this.commissionService.payFees(dto.assignmentIds, dto.paidAt);
+  }
+
+  @ApiResponse({
+    status: 200,
+    description:
+      'Double bookings: people with two jobs at the same time, from a day on',
+    type: DoubleBookingListDto,
+  })
+  @ApiQuery({
+    name: 'from',
+    required: false,
+    example: '2027-06-01',
+    description: 'Today when left out',
+  })
+  @Get('double-bookings')
+  async doubleBookings(
+    @Query('from') from?: string,
+  ): Promise<DoubleBookingListDto> {
+    if (from !== undefined && !DAY.test(from)) {
+      throw new BadRequestException('from is a day: 2027-06-01');
+    }
+    const today = new Date()
+      .toLocaleString('sv-SE', { timeZone: 'Europe/Brussels' })
+      .slice(0, 10);
+    return {
+      items: await this.commissionService.doubleBookings(from ?? today),
+    };
+  }
+
+  @ApiResponse({
+    status: 200,
+    description:
+      'Deliveries still to make that are late or due within the days asked for',
+    type: DeliveryListDto,
+  })
+  @ApiQuery({
+    name: 'within',
+    required: false,
+    type: Number,
+    example: 7,
+    description: 'Days ahead, 0 to 365; 7 when left out',
+  })
+  @Get('deliveries')
+  async deliveries(@Query('within') within?: string): Promise<DeliveryListDto> {
+    const days = within === undefined ? 7 : Number(within);
+    if (!Number.isInteger(days) || days < 0 || days > 365) {
+      throw new BadRequestException('within is a number of days, 0 to 365');
+    }
+    return { items: await this.commissionService.deliveries(days) };
   }
 
   // Declared before GET :id, so "employees" isn't parsed as an id

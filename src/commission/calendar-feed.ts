@@ -139,8 +139,10 @@ function descriptionOf(
     `Klant: ${client.name}`,
     client.contactName && `Contact: ${client.contactName}`,
     client.telephone && `Telefoon: ${client.telephone}`,
-    client.email && `E-mail: ${client.email}`,
-    client.address && `Adres: ${client.address}`,
+    // The client's e-mail and address only in the feed of everyone's jobs:
+    // the one doing a job sees what "Mijn opdrachten" shows them
+    options.everyone && client.email && `E-mail: ${client.email}`,
+    options.everyone && client.address && `Adres: ${client.address}`,
     location && '',
     location && `Locatie: ${location.name}`,
     location?.address && `Adres: ${location.address}`,

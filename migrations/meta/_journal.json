@@ -197,6 +197,13 @@
       "when": 1794066442491,
       "tag": "0027_client_form_link",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "5",
+      "when": 1797540242854,
+      "tag": "0028_subcontractor_fees_delivery",
+      "breakpoints": true
     }
   ]
 }

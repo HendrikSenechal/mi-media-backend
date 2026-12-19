@@ -111,7 +111,11 @@ export class CommissionController {
     if (!from || !to || !day.test(from) || !day.test(to) || to < from) {
       throw new BadRequestException('from and to are days, from first');
     }
-    return { items: await this.commissionService.calendar(from, to) };
+    const [items, requests] = await Promise.all([
+      this.commissionService.calendar(from, to),
+      this.commissionService.calendarRequests(from, to),
+    ]);
+    return { items, requests };
   }
 
   // Every signed-in role; the figures only for those running the business
@@ -229,8 +233,12 @@ export class CommissionController {
     type: EmployeeOptionListDto,
   })
   @Get('employees')
-  async employeeOptions(): Promise<EmployeeOptionListDto> {
-    return { items: await this.commissionService.employeeOptions() };
+  async employeeOptions(
+    @CurrentUser() current: Session,
+  ): Promise<EmployeeOptionListDto> {
+    return {
+      items: await this.commissionService.employeeOptions(actor(current)),
+    };
   }
 
   @ApiResponse({ status: 200, type: CommissionResponseDto })

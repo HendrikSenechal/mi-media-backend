@@ -4,9 +4,12 @@ import {
   IsEmail,
   IsEnum,
   IsNotEmpty,
+  IsNumber,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
+  Min,
   MinLength,
 } from 'class-validator';
 import { ColorMode, Role, Theme } from '../common/enums';
@@ -40,6 +43,20 @@ export class PublicUserResponseDto {
     description: 'Signed URL of the profile picture, or null',
   })
   avatarUrl: string | null;
+
+  @ApiProperty({
+    example: 'Graslei 7, 9000 Gent',
+    nullable: true,
+    type: String,
+    description: 'Where they leave from for a job',
+  })
+  address: string | null;
+
+  @ApiProperty({ example: 51.054342, nullable: true, type: Number })
+  latitude: number | null;
+
+  @ApiProperty({ example: 3.717424, nullable: true, type: Number })
+  longitude: number | null;
 }
 
 // Send only what changes
@@ -76,6 +93,31 @@ export class UpdateUserProfileRequestDto {
   @IsEmail()
   @MaxLength(255)
   email?: string;
+
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    example: 'Graslei 7, 9000 Gent',
+    description: 'Where they leave from for a job; null clears it',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  address?: string | null;
+
+  @ApiProperty({ required: false, nullable: true, example: 51.054342 })
+  @IsOptional()
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  latitude?: number | null;
+
+  @ApiProperty({ required: false, nullable: true, example: 3.717424 })
+  @IsOptional()
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  longitude?: number | null;
 }
 
 export class ChangePasswordRequestDto {
@@ -99,6 +141,22 @@ export class ManagedUserResponseDto extends PublicUserResponseDto {
     description: 'Whether the account can sign in',
   })
   active: boolean;
+
+  @ApiProperty({
+    example: 45,
+    nullable: true,
+    type: Number,
+    description: 'What they get per hour on a job',
+  })
+  hourlyRate: number | null;
+
+  @ApiProperty({
+    example: 0.43,
+    nullable: true,
+    type: Number,
+    description: 'What they get per kilometre travelled (there and back)',
+  })
+  kmRate: number | null;
 }
 
 export class UserListResponseDto {
@@ -133,6 +191,45 @@ export class CreateUserRequestDto {
   @MinLength(8)
   @MaxLength(128)
   password: string;
+
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    example: 'Graslei 7, 9000 Gent',
+    description: 'Where they leave from for a job; null clears it',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  address?: string | null;
+
+  @ApiProperty({ required: false, nullable: true, example: 51.054342 })
+  @IsOptional()
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  latitude?: number | null;
+
+  @ApiProperty({ required: false, nullable: true, example: 3.717424 })
+  @IsOptional()
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  longitude?: number | null;
+
+  @ApiProperty({ required: false, nullable: true, example: 45 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(99999999)
+  hourlyRate?: number | null;
+
+  @ApiProperty({ required: false, nullable: true, example: 0.43 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(9999)
+  kmRate?: number | null;
 }
 
 export class UpdateManagedUserRequestDto {
@@ -165,6 +262,45 @@ export class UpdateManagedUserRequestDto {
   @IsOptional()
   @IsBoolean()
   active?: boolean;
+
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    example: 'Graslei 7, 9000 Gent',
+    description: 'Where they leave from for a job; null clears it',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  address?: string | null;
+
+  @ApiProperty({ required: false, nullable: true, example: 51.054342 })
+  @IsOptional()
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  latitude?: number | null;
+
+  @ApiProperty({ required: false, nullable: true, example: 3.717424 })
+  @IsOptional()
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  longitude?: number | null;
+
+  @ApiProperty({ required: false, nullable: true, example: 45 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(99999999)
+  hourlyRate?: number | null;
+
+  @ApiProperty({ required: false, nullable: true, example: 0.43 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(9999)
+  kmRate?: number | null;
 }
 
 export class SetUserPasswordRequestDto {

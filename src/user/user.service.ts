@@ -54,6 +54,9 @@ export class UserService {
         role: user.role,
         theme: user.theme,
         colorMode: user.colorMode,
+        address: user.address,
+        latitude: user.latitude,
+        longitude: user.longitude,
         avatarKey: media.storageKey,
       })
       .from(user)
@@ -90,14 +93,15 @@ export class UserService {
 
   async updateProfile(
     id: number,
-    { name, lastname, email }: UpdateUserProfileRequestDto,
+    dto: UpdateUserProfileRequestDto,
   ): Promise<PublicUserResponseDto> {
     await this.getById(id);
 
     const changes = {
-      name: name?.trim(),
-      lastname: lastname?.trim(),
-      email: email?.trim(),
+      name: dto.name?.trim(),
+      lastname: dto.lastname?.trim(),
+      email: dto.email?.trim(),
+      ...addressChanges(dto),
     };
 
     if (changes.email !== undefined) {
@@ -258,7 +262,12 @@ export class UserService {
         role: user.role,
         theme: user.theme,
         colorMode: user.colorMode,
+        address: user.address,
+        latitude: user.latitude,
+        longitude: user.longitude,
         active: user.active,
+        hourlyRate: user.hourlyRate,
+        kmRate: user.kmRate,
         avatarKey: media.storageKey,
       })
       .from(user)
@@ -270,13 +279,21 @@ export class UserService {
 
   async getManaged(id: number): Promise<ManagedUserResponseDto> {
     const [row] = await this.db
-      .select({ active: user.active })
+      .select({
+        active: user.active,
+        hourlyRate: user.hourlyRate,
+        kmRate: user.kmRate,
+      })
       .from(user)
       .where(eq(user.id, id));
     if (!row) {
       throw new NotFoundException('No user with this id exists');
     }
-    return { ...(await this.getById(id)), active: Boolean(row.active) };
+    return {
+      ...(await this.getById(id)),
+      ...row,
+      active: Boolean(row.active),
+    };
   }
 
   async create(
@@ -299,6 +316,9 @@ export class UserService {
         lastname: dto.lastname.trim(),
         role: dto.role,
         password: await this.authService.hashPassword(dto.password),
+        ...addressChanges(dto),
+        hourlyRate: dto.hourlyRate ?? null,
+        kmRate: dto.kmRate ?? null,
       })
       .$returningId();
 
@@ -353,6 +373,9 @@ export class UserService {
       email: dto.email?.trim(),
       role: dto.role,
       active: dto.active === undefined ? undefined : dto.active ? 1 : 0,
+      ...addressChanges(dto),
+      hourlyRate: dto.hourlyRate,
+      kmRate: dto.kmRate,
     };
     if (changes.email !== undefined) {
       await this.assertEmailFree(changes.email, id);
@@ -479,6 +502,29 @@ export class UserService {
       this.logger.warn(`Could not delete ${key} from storage: ${reason}`);
     }
   }
+}
+
+/**
+ * The address and its coordinates change together: sent without an address
+ * nothing changes, an empty one clears all three. An address without
+ * coordinates (typed, not picked) is kept but gives no route.
+ */
+function addressChanges(dto: {
+  address?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+}) {
+  if (dto.address === undefined) return {};
+  const address = dto.address?.trim() || null;
+  const located =
+    address !== null &&
+    typeof dto.latitude === 'number' &&
+    typeof dto.longitude === 'number';
+  return {
+    address,
+    latitude: located ? dto.latitude : null,
+    longitude: located ? dto.longitude : null,
+  };
 }
 
 // A manager (and not also an administrator): limited around other accounts

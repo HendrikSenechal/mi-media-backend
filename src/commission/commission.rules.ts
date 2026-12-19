@@ -1,4 +1,4 @@
-// The plain rules behind fees and deliveries: no database,
+// The plain rules behind fees, deliveries and requested days: no database,
 // so they can be tested on their own. Times are local (Belgian) as planned,
 // "2027-06-12T14:00"; days are "2027-06-12".
 import { type AssignmentStatus } from '../drizzle/schema';
@@ -92,4 +92,32 @@ export function owedPerPerson(jobs: OwedJob[], now: string) {
     open: cents(items.reduce((sum, p) => sum + p.open, 0)),
     due: cents(items.reduce((sum, p) => sum + p.due, 0)),
   };
+}
+
+// "2026-10-03T14:30": a requested day's start or end as the form keeps it
+const LOCAL_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+/** "2027-06-12T14:00" plus `hours`, as a local time again. */
+function addHours(value: string, hours: number) {
+  const time = new Date(`${value}:00Z`);
+  time.setUTCHours(time.getUTCHours() + hours);
+  return time.toISOString().slice(0, 16);
+}
+
+/**
+ * A requested day as a period: four hours when it gave no end, and "23:00 –
+ * 03:00" on one date is the next night. None when its start isn't a time.
+ */
+export function requestedPeriod(day: {
+  start?: string;
+  end?: string;
+}): { startAt: string; endAt: string } | null {
+  if (!day?.start || !LOCAL_TIME.test(day.start)) return null;
+  const startAt = day.start.slice(0, 16);
+  let endAt =
+    day.end && LOCAL_TIME.test(day.end)
+      ? day.end.slice(0, 16)
+      : addHours(startAt, 4);
+  if (endAt <= startAt) endAt = addHours(endAt, 24);
+  return { startAt, endAt };
 }

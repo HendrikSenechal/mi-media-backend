@@ -499,6 +499,28 @@ export class CommissionListResponseDto {
   total: number;
 }
 
+/** Where someone leaves from and what they get: for the route and the fee. */
+export class EmployeeTravelDto {
+  @ApiProperty({
+    example: 'Graslei 7, 9000 Gent',
+    nullable: true,
+    type: String,
+  })
+  address: string | null;
+
+  @ApiProperty({ example: 51.054342, nullable: true, type: Number })
+  latitude: number | null;
+
+  @ApiProperty({ example: 3.717424, nullable: true, type: Number })
+  longitude: number | null;
+
+  @ApiProperty({ example: 45, nullable: true, type: Number })
+  hourlyRate: number | null;
+
+  @ApiProperty({ example: 0.43, nullable: true, type: Number })
+  kmRate: number | null;
+}
+
 export class EmployeeOptionDto {
   @ApiProperty()
   id: number;
@@ -511,6 +533,14 @@ export class EmployeeOptionDto {
 
   @ApiProperty()
   role: string;
+
+  @ApiProperty({
+    nullable: true,
+    type: EmployeeTravelDto,
+    description:
+      'Their address and rates: only for administrators and managers, null for editors',
+  })
+  travel: EmployeeTravelDto | null;
 }
 
 export class EmployeeOptionListDto {
@@ -622,10 +652,47 @@ export class CalendarItemDto {
   @ApiProperty({ nullable: true, type: String, example: 'Mirco Buyls' })
   employee: string | null;
 
+  @ApiProperty({
+    nullable: true,
+    type: Number,
+    example: 7,
+    description: 'Who does it: the calendar colours and sorts by them',
+  })
+  employeeId: number | null;
+
   @ApiProperty({ example: '2027-06-12T14:00', description: 'Local time' })
   startAt: string;
 
   @ApiProperty({ example: '2027-06-12T23:30', description: 'Local time' })
+  endAt: string;
+}
+
+export class CalendarRequestDto {
+  @ApiProperty({ example: 12, description: 'The request' })
+  requestId: number;
+
+  @ApiProperty({ example: 'Lotte Maes', description: 'Who sent it' })
+  name: string;
+
+  @ApiProperty({ nullable: true, type: String, example: 'Brouwerij De Kaai' })
+  companyName: string | null;
+
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: '/nl/foto/wedding',
+    description: 'The website page it was sent from',
+  })
+  page: string | null;
+
+  @ApiProperty({ example: '2027-06-12T14:00', description: 'Local time' })
+  startAt: string;
+
+  @ApiProperty({
+    example: '2027-06-12T23:30',
+    description:
+      'Local time; four hours after the start when it gave no end, the next day when the end is before the start',
+  })
   endAt: string;
 }
 
@@ -635,6 +702,13 @@ export class CalendarResponseDto {
     description: 'Every period that overlaps the days asked for, by start',
   })
   items: CalendarItemDto[];
+
+  @ApiProperty({
+    type: [CalendarRequestDto],
+    description:
+      'The days asked for in new booking requests (not yet a commission) that overlap those days, by start',
+  })
+  requests: CalendarRequestDto[];
 }
 
 export class MyCommissionDto {

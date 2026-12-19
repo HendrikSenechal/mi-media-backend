@@ -57,6 +57,10 @@ export class MyAssignmentController {
       "You can't: you're taken off it, and who assigned you hears so",
     type: MyAssignmentDto,
   })
+  @ApiResponse({
+    status: 409,
+    description: 'Not waiting for your answer: once confirmed, you stay on it',
+  })
   @Post(':id/decline')
   decline(
     @Param('id', ParseIntPipe) id: number,

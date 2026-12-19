@@ -29,6 +29,9 @@ export class RolesGuard implements CanActivate {
       throw new UnauthorizedException('You need to be signed in');
     }
 
+    // The planner's key was checked against the route already (AuthGuard)
+    if (request.user.planner) return true;
+
     const { roles } = request.user;
 
     const hasRole = requiredRoles.some((role) => roles?.includes(role));

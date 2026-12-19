@@ -53,6 +53,19 @@ export const user = mysqlTable('user', {
   calendarToken: varchar('CALENDAR_TOKEN', { length: 64 }).unique(
     'idx_user_calendar_token_unique',
   ),
+  // Where they leave from for a job: the route to it, and the kilometres
+  // for their travel costs (there and back)
+  address: varchar('ADDRESS', { length: 255 }),
+  latitude: decimal('LATITUDE', { precision: 9, scale: 6, mode: 'number' }),
+  longitude: decimal('LONGITUDE', { precision: 9, scale: 6, mode: 'number' }),
+  // What they get per hour on a job and per kilometre travelled; together
+  // they suggest the fee of a job. Only administrators and managers see them.
+  hourlyRate: decimal('HOURLY_RATE', {
+    precision: 10,
+    scale: 2,
+    mode: 'number',
+  }),
+  kmRate: decimal('KM_RATE', { precision: 6, scale: 2, mode: 'number' }),
 });
 
 export const media = mysqlTable(
@@ -601,5 +614,177 @@ export const pushSubscription = mysqlTable(
   (table) => [
     unique('idx_push_subscription_endpoint').on(table.endpoint),
     index('idx_push_subscription_user').on(table.userId),
+  ],
+);
+
+// Social media planner (webapp, Marketing): posts planned for the company's
+// channels. A suggestion (later from the AI helper) becomes a draft, then
+// confirmed once it's ready to go out on its day
+/**
+ * A photo of the pipeline in a post: its id there, a thumbnail the webapp can
+ * show (served by the NAS), and what the pipeline made of it.
+ */
+export interface SocialPostPhoto {
+  ref: string;
+  thumbnailUrl: string | null;
+  category: string | null;
+  score: number | null;
+}
+
+export const socialPost = mysqlTable(
+  'social_post',
+  {
+    id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+    title: varchar('TITLE', { length: 255 }).notNull(),
+    caption: text('CAPTION'),
+    // instagram, facebook, linkedin, tiktok, youtube, pinterest, google
+    platforms: json('PLATFORMS').$type<string[]>().notNull(),
+    // photo, carousel, video, story, text
+    contentType: varchar('CONTENT_TYPE', { length: 20 }).notNull(),
+    // suggested, draft, confirmed
+    status: varchar('STATUS', { length: 20 }).default('draft').notNull(),
+    // Local (Belgian) date and time it goes out
+    plannedAt: datetime('PLANNED_AT', { mode: 'string' }).notNull(),
+    // For the team, not posted
+    notes: text('NOTES'),
+    // Empty once that account is deleted (and for the AI's suggestions)
+    createdBy: bigint('CREATED_BY', { mode: 'number' }).references(
+      () => user.id,
+      { onDelete: 'set null' },
+    ),
+    // manual (the team) or planner (the content planner on the NAS). Stays
+    // planner once the team takes a suggestion over: how many get used
+    origin: varchar('ORIGIN', { length: 10 }).default('manual').notNull(),
+    // The album its photos come from: a commission
+    commissionId: bigint('COMMISSION_ID', { mode: 'number' }).references(
+      () => commission.id,
+      { onDelete: 'set null' },
+    ),
+    // The pipeline's photos, as references: the photos stay on the NAS
+    photos: json('PHOTOS').$type<SocialPostPhoto[]>(),
+    // The context items it builds on (context_item ids)
+    contextItemIds: json('CONTEXT_ITEM_IDS').$type<number[]>(),
+    // Why the planner suggests it, and which models made it
+    reason: text('REASON'),
+    modelVersion: varchar('MODEL_VERSION', { length: 255 }),
+    createdAt: timestamp('CREATED_AT', { mode: 'string' })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp('UPDATED_AT', { mode: 'string' })
+      .defaultNow()
+      .onUpdateNow()
+      .notNull(),
+  },
+  (table) => [
+    index('idx_social_post_planned').on(table.plannedAt),
+    index('idx_social_post_origin').on(table.origin, table.status),
+    index('idx_social_post_status').on(table.status),
+  ],
+);
+
+// Context for the social media planner (webapp, Marketing > Context): what
+// the AI agents found (news, events, the platforms' algorithms) and the
+// team's own items, each scored for how much it matters to us. The fixed
+// calendar (holidays...) is worked out in code, not stored
+export const contextItem = mysqlTable(
+  'context_item',
+  {
+    id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+    // news, events, platforms, manual
+    source: varchar('SOURCE', { length: 20 }).notNull(),
+    title: varchar('TITLE', { length: 255 }).notNull(),
+    summary: text('SUMMARY'),
+    url: varchar('URL', { length: 1000 }),
+    sourceName: varchar('SOURCE_NAME', { length: 255 }),
+    // The day it's about (an event), and until when it's worth using
+    eventDate: date('EVENT_DATE', { mode: 'string' }),
+    relevantUntil: date('RELEVANT_UNTIL', { mode: 'string' }),
+    // 0-100: how much it matters to us, and why (the reviewing agent)
+    relevance: tinyint('RELEVANCE').default(50).notNull(),
+    reason: text('REASON'),
+    platforms: json('PLATFORMS').$type<string[]>().notNull(),
+    // event, corporate, nightlife, wedding, general
+    niches: json('NICHES').$type<string[]>().notNull(),
+    // A manual item that comes back every year on its date
+    yearly: tinyint('YEARLY').default(0).notNull(),
+    pinned: tinyint('PINNED').default(0).notNull(),
+    dismissed: tinyint('DISMISSED').default(0).notNull(),
+    // The same find again isn't stored twice
+    fingerprint: varchar('FINGERPRINT', { length: 64 }).notNull(),
+    createdAt: timestamp('CREATED_AT', { mode: 'string' })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp('UPDATED_AT', { mode: 'string' })
+      .defaultNow()
+      .onUpdateNow()
+      .notNull(),
+  },
+  (table) => [
+    unique('idx_context_item_fingerprint').on(table.fingerprint),
+    index('idx_context_item_source').on(table.source, table.relevance),
+  ],
+);
+
+// Each time an agent looked for context: when, how it went, what it found
+export const contextRun = mysqlTable(
+  'context_run',
+  {
+    id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+    source: varchar('SOURCE', { length: 20 }).notNull(),
+    startedAt: timestamp('STARTED_AT', { mode: 'string' })
+      .defaultNow()
+      .notNull(),
+    finishedAt: timestamp('FINISHED_AT', { mode: 'string' }),
+    // running, ok, error
+    status: varchar('STATUS', { length: 10 }).default('running').notNull(),
+    // Who searched and who scored
+    model: varchar('MODEL', { length: 255 }),
+    found: int('FOUND').default(0).notNull(),
+    added: int('ADDED').default(0).notNull(),
+    message: text('MESSAGE'),
+  },
+  (table) => [
+    index('idx_context_run_source').on(table.source, table.startedAt),
+  ],
+);
+
+// Reference posts for the social media planner (webapp, Marketing >
+// Referentieposts): posts per platform whose text we like, ours or others'.
+// The AI that writes the captions of suggested posts learns our tone from them
+export const referencePost = mysqlTable(
+  'reference_post',
+  {
+    id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+    // instagram, facebook, linkedin, tiktok, youtube, pinterest, google
+    platform: varchar('PLATFORM', { length: 20 }).notNull(),
+    // A short label for the list (optional)
+    title: varchar('TITLE', { length: 255 }),
+    // The post's text: what the AI learns from
+    caption: text('CAPTION').notNull(),
+    // photo, carousel, video, story, text
+    contentType: varchar('CONTENT_TYPE', { length: 20 }),
+    // event, corporate, nightlife, wedding, general
+    niches: json('NICHES').$type<string[]>().notNull(),
+    url: varchar('URL', { length: 1000 }),
+    // Ours, or another account's (for inspiration)
+    own: tinyint('OWN').default(1).notNull(),
+    // What's good about it: tone, structure, hashtags, call to action...
+    notes: text('NOTES'),
+    // Off: kept, but not given to the AI
+    active: tinyint('ACTIVE').default(1).notNull(),
+    createdBy: bigint('CREATED_BY', { mode: 'number' }).references(
+      () => user.id,
+      { onDelete: 'set null' },
+    ),
+    createdAt: timestamp('CREATED_AT', { mode: 'string' })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp('UPDATED_AT', { mode: 'string' })
+      .defaultNow()
+      .onUpdateNow()
+      .notNull(),
+  },
+  (table) => [
+    index('idx_reference_post_platform').on(table.platform, table.active),
   ],
 );

@@ -3,6 +3,7 @@ import {
   daysBetween,
   deliveryFits,
   owedPerPerson,
+  requestedPeriod,
   type OwedJob,
 } from './commission.rules';
 
@@ -104,5 +105,31 @@ describe('owedPerPerson', () => {
 
   it('owes nothing without jobs', () => {
     expect(owedPerPerson([], now)).toEqual({ items: [], open: 0, due: 0 });
+  });
+});
+
+describe('requestedPeriod', () => {
+  it('keeps a day with a start and an end', () => {
+    expect(
+      requestedPeriod({ start: '2027-06-12T14:00', end: '2027-06-12T23:30' }),
+    ).toEqual({ startAt: '2027-06-12T14:00', endAt: '2027-06-12T23:30' });
+  });
+
+  it('runs into the next night when the end is before the start', () => {
+    expect(
+      requestedPeriod({ start: '2027-06-12T23:00', end: '2027-06-12T03:00' }),
+    ).toEqual({ startAt: '2027-06-12T23:00', endAt: '2027-06-13T03:00' });
+  });
+
+  it('takes four hours without an end, across midnight too', () => {
+    expect(requestedPeriod({ start: '2027-12-31T22:00' })).toEqual({
+      startAt: '2027-12-31T22:00',
+      endAt: '2028-01-01T02:00',
+    });
+  });
+
+  it('skips a day without a time', () => {
+    expect(requestedPeriod({ start: '2027-06-12' })).toBeNull();
+    expect(requestedPeriod({ start: 'volgende zaterdag' })).toBeNull();
   });
 });

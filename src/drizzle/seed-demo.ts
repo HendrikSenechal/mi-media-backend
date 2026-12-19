@@ -21,6 +21,7 @@ import {
   commission,
   location,
   request,
+  socialPost,
   user,
   type AssignmentStatus,
   type CommissionStatus,
@@ -70,6 +71,33 @@ type TeamSeed = {
   role: Role;
   active?: boolean;
   types?: ('photo' | 'video' | 'clips')[];
+};
+
+// Where the ones who do jobs leave from, and what they get per hour and per
+// kilometre: for the route on a commission and the suggested fee. Noor has
+// no address yet, to show a job without a route.
+const HOMES: Record<
+  string,
+  [
+    address: string,
+    latitude: number,
+    longitude: number,
+    hourly: number,
+    km: number,
+  ]
+> = {
+  Charlotte: ['Markt 1, 9800 Deinze', 50.984, 3.527, 50, 0.44],
+  Lars: ['Vlaanderenstraat 12, 9000 Gent', 51.0517, 3.729, 40, 0.44],
+  Jens: ['Nederkouter 30, 9000 Gent', 51.049, 3.7225, 38, 0.44],
+  Fien: [
+    'Kortrijksesteenweg 300, 9830 Sint-Martens-Latem',
+    51.017,
+    3.64,
+    42,
+    0.44,
+  ],
+  Robbe: ['Stationsstraat 20, 9300 Aalst', 50.942, 4.0393, 45, 0.44],
+  Mila: ['Brugsesteenweg 50, 9940 Evergem', 51.11, 3.702, 35, 0.44],
 };
 
 const TEAM: TeamSeed[] = [
@@ -558,9 +586,15 @@ type AssignmentSeed = {
   title: string;
   description?: string;
   status: AssignmentStatus;
-  // Done by the team's first member (the admin), or nobody yet
+  // Done by the next one in line for this kind of work, or nobody yet
   staffed?: boolean;
+  // Or by this team member (first name), e.g. for a double booking
+  employee?: string;
   amount?: number;
+  // What they get for it, and its delivery: `days` from now
+  fee?: number;
+  deliveryDue?: number;
+  deliverables?: number;
   periods: PeriodSeed[];
 };
 type CommissionSeed = {
@@ -717,129 +751,278 @@ const COMMISSIONS: CommissionSeed[] = [
   },
 ];
 
-// Plenty more, made up from a few lists: enough for three pages (of 20) in
-// Klanten, Aanvragen and Commissies
-const BULK = 45;
-const FIRST_NAMES = [
-  'Lucas',
-  'Emma',
-  'Noah',
-  'Olivia',
-  'Arthur',
-  'Louise',
-  'Jules',
-  'Mila',
-  'Victor',
-  'Elena',
-  'Finn',
-  'Nora',
-];
-const SURNAMES = [
-  'Peeters',
-  'Janssens',
-  'Maes',
-  'Jacobs',
-  'Mertens',
-  'Willems',
-  'Claes',
-  'Goossens',
-  'Wouters',
-  'De Smet',
-  'Dubois',
-  'Lambert',
-];
-const TRADES = [
-  'Bakkerij',
-  'Architecten',
-  'Sportclub',
-  'Garage',
-  'Advocaten',
-  'Brasserie',
-  'Drukkerij',
-  'Bouw',
-  'Tandartsen',
-  'Reisbureau',
-];
-const CITIES: [string, string][] = [
-  ['9000', 'Gent'],
-  ['2000', 'Antwerpen'],
-  ['8000', 'Brugge'],
-  ['3000', 'Leuven'],
-  ['8500', 'Kortrijk'],
-  ['9300', 'Aalst'],
-  ['2800', 'Mechelen'],
-  ['3500', 'Hasselt'],
-];
-const CATEGORIES = [
-  'corporate',
-  'event',
-  'wedding',
-  'nightlife',
-  'other',
-] as const;
-const STATUSES = [
-  'offer',
-  'confirmed',
-  'done',
-  'cancelled',
-  'declined',
-] as const;
-const pick = <T>(list: readonly T[], i: number) => list[i % list.length];
-
-for (let i = 0; i < BULK; i++) {
-  const person = `${pick(FIRST_NAMES, i)} ${pick(SURNAMES, i * 7)}`;
-  const company = i % 3 !== 0;
-  const name = company
-    ? `${pick(TRADES, i)} ${pick(SURNAMES, i * 5)} ${i + 1}`
-    : person;
-  const [postalCode, city] = pick(CITIES, i);
-  const email = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${i}@example.com`;
-  CLIENTS.push({
-    key: `bulk-${i}`,
-    type: company ? 'company' : 'private',
-    name,
-    contactName: company ? person : null,
-    email,
-    postalCode,
-    city,
-    enterpriseNumber: company ? enterprise(`09${100000 + i}`) : null,
-    isActive: i % 10 === 9 ? 0 : 1,
-    notes: null,
-  });
-  REQUESTS.push({
-    // One in three from someone who isn't a client yet
-    client: i % 3 === 2 ? undefined : `bulk-${i}`,
-    linkedBy: 'email',
-    type: i % 2 ? 'question' : 'booking',
-    status: pick(['new', 'handled', 'new'] as const, i),
-    firstName: pick(FIRST_NAMES, i),
-    surname: pick(SURNAMES, i * 7),
-    email,
-    message:
-      i % 2
-        ? 'Hebben jullie nog plaats op deze datum? Graag wat meer info over de prijzen.'
-        : 'Graag een offerte voor foto’s van ons evenement, met een selectie de dag erna.',
-    eventDays: i % 2 ? null : [day(14 + i * 3, '18:00', '23:00')],
-    page: '/nl/contact',
-    language: 'nl',
-    createdAt: daysAgo(6 + i * 2, 9 + (i % 9), (i * 13) % 60),
-  });
-  COMMISSIONS.push({
-    client: `bulk-${i}`,
-    title: `${pick(['Jubileum', 'Personeelsfeest', 'Fotoshoot', 'Opening', 'Huwelijk', 'Clubnacht'], i)} ${name}`,
-    category: pick(CATEGORIES, i),
-    status: pick(STATUSES, i),
+// Around this month, for the calendar: one of each kind of commission, over
+// a few photographers. Robbe is booked twice on day 4 (a double booking)
+// and the De Kaai party is late with its delivery.
+COMMISSIONS.push(
+  {
+    client: 'kaai',
+    title: 'Kerstfeest personeel Brouwerij De Kaai',
+    category: 'corporate',
+    status: 'confirmed',
     assignments: [
       {
-        type: pick(['photo', 'video', 'clips'] as const, i),
-        title: 'Hoofdopdracht',
-        status: 'planned',
-        staffed: i % 2 === 0,
-        amount: i % 4 === 3 ? undefined : 300 + (i % 8) * 150,
-        periods: [{ start: [i * 4 - 60, '14:00'], end: [i * 4 - 60, '20:00'] }],
+        type: 'photo',
+        title: 'Foto’s personeelsfeest',
+        status: 'edited',
+        employee: 'Lars',
+        amount: 640,
+        fee: 220,
+        deliveryDue: -1,
+        deliverables: 120,
+        periods: [{ start: [-4, '19:00'], end: [-3, '01:00'] }],
       },
     ],
-  });
+  },
+  {
+    client: 'noord',
+    title: 'Kerstmarkt Studio Noord',
+    category: 'event',
+    status: 'confirmed',
+    assignments: [
+      {
+        type: 'photo',
+        title: 'Sfeerbeelden kerstmarkt',
+        status: 'planned',
+        employee: 'Robbe',
+        amount: 560,
+        fee: 180,
+        deliveryDue: 7,
+        deliverables: 80,
+        periods: [{ start: [4, '16:00'], end: [4, '22:00'] }],
+      },
+      {
+        type: 'clips',
+        title: 'Reels voor sociale media',
+        status: 'planned',
+        employee: 'Mila',
+        amount: 480,
+        fee: 140,
+        deliverables: 4,
+        periods: [{ start: [4, '17:00'], end: [4, '20:00'] }],
+      },
+    ],
+  },
+  {
+    client: 'arkadia',
+    title: 'Huwelijk Emma & Louis in Hotel Arkadia',
+    category: 'wedding',
+    status: 'confirmed',
+    assignments: [
+      {
+        type: 'photo',
+        title: 'Trouwdag',
+        status: 'planned',
+        employee: 'Charlotte',
+        amount: 1100,
+        fee: 450,
+        deliveryDue: 34,
+        deliverables: 500,
+        periods: [{ start: [6, '11:00'], end: [6, '23:30'] }],
+      },
+    ],
+  },
+  {
+    client: 'volta',
+    location: 'volta',
+    title: 'Oudejaarsnacht Club Volta',
+    category: 'nightlife',
+    status: 'confirmed',
+    assignments: [
+      {
+        type: 'photo',
+        title: 'Aftellen en dansvloer',
+        status: 'planned',
+        employee: 'Lars',
+        amount: 720,
+        fee: 260,
+        periods: [{ start: [13, '22:00'], end: [14, '04:00'] }],
+      },
+    ],
+  },
+  {
+    client: 'leiezicht',
+    title: 'Bedrijfsportretten Leiezicht',
+    category: 'other',
+    status: 'confirmed',
+    assignments: [
+      {
+        type: 'photo',
+        title: 'Portretten directie',
+        status: 'planned',
+        employee: 'Robbe',
+        amount: 500,
+        fee: 150,
+        periods: [{ start: [4, '14:00'], end: [4, '18:00'] }],
+      },
+    ],
+  },
+);
+
+// New booking requests around this month, one per kind of page, no
+// commission yet: on the calendar as requests
+REQUESTS.push(
+  {
+    type: 'booking',
+    status: 'new',
+    firstName: 'Hanne',
+    surname: 'Dubois',
+    email: 'hanne.dubois@example.com',
+    message: 'Jubileumfeest voor 120 gasten in onze zaak.',
+    companyName: 'Bakkerij Dubois',
+    eventDays: [day(3, '18:00', '23:00')],
+    page: '/nl/foto/event',
+    language: 'nl',
+    createdAt: daysAgo(0, 9, 15),
+  },
+  {
+    type: 'booking',
+    status: 'new',
+    firstName: 'Lisa',
+    surname: 'Mertens',
+    email: 'lisa.mertens@example.com',
+    message: 'Wij trouwen in een kleine kring en zoeken een fotograaf.',
+    eventDays: [day(10, '12:00', '23:00')],
+    page: '/nl/foto/wedding',
+    language: 'nl',
+    createdAt: daysAgo(1, 11, 15),
+  },
+  {
+    type: 'booking',
+    status: 'new',
+    firstName: 'Ines',
+    surname: 'Aerts',
+    email: 'ines.aerts@example.com',
+    message: 'Openingsnacht van onze club, foto’s van de dansvloer.',
+    companyName: 'Club Nova',
+    eventDays: [day(15, '22:00', '03:00')],
+    page: '/nl/foto/nightlife',
+    language: 'nl',
+    createdAt: daysAgo(2, 13, 15),
+  },
+);
+
+// A few planned posts for the social media planner: every kind, status
+// and channel, two of them already past
+type PostSeed = {
+  title: string;
+  caption: string | null;
+  platforms: string[];
+  contentType: 'photo' | 'carousel' | 'video' | 'story' | 'text';
+  status: 'suggested' | 'draft' | 'confirmed';
+  at: [number, string];
+  // The suggestions: as the content planner would give them (its photos as
+  // references, without thumbnails: there's no NAS here)
+  reason?: string;
+  photos?: { ref: string; category: string; score: number }[];
+};
+
+const POSTS: PostSeed[] = [
+  {
+    title: 'Sfeerbeelden Kaai party',
+    caption:
+      'Wat een avond in Brouwerij De Kaai! 🍻 Alle foto’s staan online. #gent #eventfotografie',
+    platforms: ['instagram', 'facebook'],
+    contentType: 'carousel',
+    status: 'confirmed',
+    at: [-3, '19:00'],
+  },
+  {
+    title: 'Achter de schermen: bedrijfsportretten',
+    caption: null,
+    platforms: ['instagram'],
+    contentType: 'story',
+    status: 'confirmed',
+    at: [-1, '12:30'],
+  },
+  {
+    title: 'Case: bedrijfsportretten Leiezicht',
+    caption:
+      'Een frisse reeks teamportretten voor Leiezicht, op locatie in hun kantoor. Benieuwd wat we voor jouw team kunnen doen?',
+    platforms: ['linkedin'],
+    contentType: 'photo',
+    status: 'draft',
+    at: [2, '08:30'],
+  },
+  {
+    title: 'Aftermovie Oudejaarsnacht Club Volta',
+    caption: 'Het jaar uitgeluid in Club Volta 🎆',
+    platforms: ['instagram', 'tiktok', 'youtube'],
+    contentType: 'video',
+    status: 'draft',
+    at: [15, '18:00'],
+  },
+  {
+    title: '5 tips voor je huwelijksfotograaf',
+    caption: null,
+    platforms: ['pinterest', 'facebook'],
+    contentType: 'carousel',
+    status: 'suggested',
+    at: [6, '20:00'],
+    reason:
+      'Koppels kiezen in de winter hun fotograaf voor de zomer; Pinterest is waar ze inspiratie zoeken.',
+  },
+  {
+    title: 'Kerstmarkt Studio Noord: highlights',
+    caption: null,
+    platforms: ['instagram', 'facebook'],
+    contentType: 'photo',
+    status: 'suggested',
+    at: [5, '17:00'],
+    reason:
+      'Kerstsfeer scoort nu; de drie best gescoorde sfeerbeelden van het album.',
+    photos: [
+      {
+        ref: 'demo/kerstmarkt-studio-noord/IMG_0412',
+        category: 'sfeer',
+        score: 1.82,
+      },
+      {
+        ref: 'demo/kerstmarkt-studio-noord/IMG_0388',
+        category: 'publiek',
+        score: 1.47,
+      },
+      {
+        ref: 'demo/kerstmarkt-studio-noord/IMG_0501',
+        category: 'detail',
+        score: 1.21,
+      },
+    ],
+  },
+  {
+    title: 'Nieuw: boek je shoot online',
+    caption:
+      'Je kan nu rechtstreeks een shoot aanvragen via onze website. Datum, locatie en je wensen: klaar in twee minuten.',
+    platforms: ['google', 'linkedin', 'facebook'],
+    contentType: 'text',
+    status: 'confirmed',
+    at: [9, '10:00'],
+  },
+  {
+    title: 'Terugblik op het jaar',
+    caption: null,
+    platforms: ['instagram', 'linkedin'],
+    contentType: 'video',
+    status: 'suggested',
+    at: [12, '19:30'],
+    reason:
+      'Rond Nieuwjaar doen terugblikken het goed op Instagram en LinkedIn.',
+  },
+];
+
+function homeOf(name: string) {
+  const home = HOMES[name];
+  if (!home) {
+    return {
+      address: null,
+      latitude: null,
+      longitude: null,
+      hourlyRate: null,
+      kmRate: null,
+    };
+  }
+  const [address, latitude, longitude, hourlyRate, kmRate] = home;
+  return { address, latitude, longitude, hourlyRate, kmRate };
 }
 
 async function main() {
@@ -879,10 +1062,13 @@ async function main() {
     );
   await db.delete(client).where(like(client.notes, `${DEMO_MARK}%`));
   await db.delete(location).where(like(location.notes, `${DEMO_MARK}%`));
+  await db.delete(socialPost).where(like(socialPost.notes, `${DEMO_MARK}%`));
 
   // The demo team: made, or reset when it's there from an earlier run
   const password = await argon2.hash(DEMO_PASSWORD, { type: argon2.argon2id });
   const doers: Record<string, number[]> = { photo: [], video: [], clips: [] };
+  // Each demo member by first name, for jobs given to someone in particular
+  const teamIds: Record<string, number> = {};
   for (const person of TEAM) {
     const email = teamEmail(person);
     const values = {
@@ -891,6 +1077,7 @@ async function main() {
       role: person.role,
       active: person.active === false ? 0 : 1,
       password,
+      ...homeOf(person.name),
     };
     const [found] = await db
       .select({ id: user.id })
@@ -905,6 +1092,7 @@ async function main() {
         .values({ email, ...values })
         .$returningId();
     }
+    teamIds[person.name] = id;
     if (person.active !== false) {
       for (const type of person.types ?? []) doers[type].push(id);
     }
@@ -978,7 +1166,11 @@ async function main() {
     }
 
     for (const a of seed.assignments) {
-      const employeeId = a.staffed ? doerOf(a.type) : null;
+      const employeeId = a.employee
+        ? teamIds[a.employee]
+        : a.staffed
+          ? doerOf(a.type)
+          : null;
       // Assigned by you; one in four planned jobs still waits for an answer
       staffed += employeeId ? 1 : 0;
       const waiting =
@@ -999,6 +1191,12 @@ async function main() {
           respondedAt: employeeId && !waiting ? daysAgo(2) : null,
           assignedBy: employeeId ? (admin?.id ?? null) : null,
           amount: a.amount ?? null,
+          fee: a.fee ?? null,
+          deliveryDue:
+            a.deliveryDue === undefined
+              ? null
+              : inDays(a.deliveryDue, '00:00').slice(0, 10),
+          deliverables: a.deliverables ?? null,
         })
         .$returningId();
       await db.insert(assignmentPeriod).values(
@@ -1019,8 +1217,28 @@ async function main() {
     }
   }
 
+  await db.insert(socialPost).values(
+    POSTS.map((post) => ({
+      title: post.title,
+      caption: post.caption,
+      platforms: post.platforms,
+      contentType: post.contentType,
+      status: post.status,
+      plannedAt: at(...post.at),
+      notes: DEMO_MARK,
+      createdBy: post.status === 'suggested' ? null : (admin?.id ?? null),
+      origin: post.status === 'suggested' ? 'planner' : 'manual',
+      reason: post.reason ?? null,
+      photos: (post.photos ?? []).map((photo) => ({
+        ...photo,
+        thumbnailUrl: null,
+      })),
+      modelVersion: post.status === 'suggested' ? 'demo' : null,
+    })),
+  );
+
   console.log(
-    `Demo data in ${database}: ${TEAM.length} accounts, ${CLIENTS.length} clients, ${REQUESTS.length} requests (${REQUESTS.filter((r) => !r.client).length} without a client), ${LOCATIONS.length} locations, ${COMMISSIONS.length} commissions`,
+    `Demo data in ${database}: ${TEAM.length} accounts, ${CLIENTS.length} clients, ${REQUESTS.length} requests (${REQUESTS.filter((r) => !r.client).length} without a client), ${LOCATIONS.length} locations, ${COMMISSIONS.length} commissions, ${POSTS.length} social posts`,
   );
   await connection.end();
 }

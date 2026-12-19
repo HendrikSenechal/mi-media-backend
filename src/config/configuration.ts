@@ -86,6 +86,39 @@ export default () => ({
     groqApiKey: process.env.GROQ_API_KEY || '',
     textModel: process.env.AI_TEXT_MODEL || 'openai/gpt-oss-120b',
   },
+  // The content planner: the photo pipeline on the NAS (bachelor's project)
+  // reads the planning context and puts suggested posts in the planner. It
+  // sends this key in the X-Api-Key header; without a key it has no access.
+  planner: {
+    apiKey: process.env.PLANNER_API_KEY || '',
+  },
+  // Context for the social media planner: AI agents look up news, events and
+  // the platforms' algorithms on a schedule (with the AI keys above)
+  context: {
+    // Off with CONTEXT_AUTO_REFRESH=false; the button in the webapp still works
+    autoRefresh: process.env.CONTEXT_AUTO_REFRESH !== 'false',
+    // Who searches the web: Groq's models with their browser search first (on
+    // the free tier, each with its own daily limit), then Gemini with Google
+    // Search (needs a key with grounding: not on the free tier)
+    groqSearchModels: (
+      process.env.CONTEXT_GROQ_SEARCH_MODELS ||
+      'openai/gpt-oss-120b,openai/gpt-oss-20b'
+    )
+      .split(',')
+      .map((model) => model.trim())
+      .filter(Boolean),
+    searchModels: (process.env.CONTEXT_SEARCH_MODELS || 'gemini-flash-latest')
+      .split(',')
+      .map((model) => model.trim())
+      .filter(Boolean),
+    // Who scores the finds: these first, then Groq's text model (AI_TEXT_MODEL)
+    reviewModels: (
+      process.env.CONTEXT_REVIEW_MODELS || 'gemini-flash-lite-latest'
+    )
+      .split(',')
+      .map((model) => model.trim())
+      .filter(Boolean),
+  },
 });
 
 export interface ServerConfig {
@@ -99,6 +132,12 @@ export interface ServerConfig {
   push: PushConfig;
   mail: MailConfig;
   ai: AiConfig;
+  context: ContextConfig;
+  planner: PlannerConfig;
+}
+
+export interface PlannerConfig {
+  apiKey: string;
 }
 
 export interface PushConfig {
@@ -120,6 +159,13 @@ export interface AiConfig {
   groqApiKey: string;
   visionModels: string[];
   textModel: string;
+}
+
+export interface ContextConfig {
+  autoRefresh: boolean;
+  groqSearchModels: string[];
+  searchModels: string[];
+  reviewModels: string[];
 }
 
 export interface CorsConfig {

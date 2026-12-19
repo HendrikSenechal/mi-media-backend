@@ -24,6 +24,9 @@ import { LocationModule } from './location/location.module';
 import { CommissionModule } from './commission/commission.module';
 import { FiscalModule } from './fiscal/fiscal.module';
 import { NotificationModule } from './notification/notification.module';
+import { SocialModule } from './social/social.module';
+import { ContextModule } from './context/context.module';
+import { ReferenceModule } from './reference/reference.module';
 import { APP_GUARD } from '@nestjs/core';
 import { AuthGuard } from './auth/guards/auth.guard';
 import { RolesGuard } from './auth/guards/roles.guard';
@@ -55,6 +58,9 @@ import { RolesGuard } from './auth/guards/roles.guard';
     RequestModule,
     LocationModule,
     CommissionModule,
+    SocialModule,
+    ContextModule,
+    ReferenceModule,
   ],
   controllers: [AppController, HealthController],
   providers: [

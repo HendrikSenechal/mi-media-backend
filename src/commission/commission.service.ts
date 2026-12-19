@@ -66,6 +66,7 @@ import {
   AssignmentInputDto,
   AssignmentResponseDto,
   CalendarItemDto,
+  CalendarRequestDto,
   CommissionResponseDto,
   CommissionSummaryDto,
   CreateCommissionDto,
@@ -84,6 +85,7 @@ import {
   daysBetween,
   deliveryFits,
   owedPerPerson,
+  requestedPeriod,
 } from './commission.rules';
 
 // Who does something: assigning employees, and their fees, is for
@@ -337,6 +339,7 @@ export class CommissionService {
         endAt: assignmentPeriod.endAt,
         assignmentType: assignment.type,
         assignmentTitle: assignment.title,
+        employeeId: assignment.employeeId,
         employeeName: user.name,
         employeeLastname: user.lastname,
         commissionId: commission.id,
@@ -370,9 +373,63 @@ export class CommissionService {
       employee: row.employeeName
         ? [row.employeeName, row.employeeLastname].filter(Boolean).join(' ')
         : null,
+      employeeId: row.employeeId,
       startAt: fromDb(String(row.startAt)),
       endAt: fromDb(String(row.endAt)),
     }));
+  }
+
+  /**
+   * The days asked for in new booking requests that overlap `from` to `to`
+   * (days, included), for the calendar. A converted request is a commission
+   * by now, and shows as one; a handled one was answered without one.
+   */
+  async calendarRequests(
+    from: string,
+    to: string,
+  ): Promise<CalendarRequestDto[]> {
+    const rows = await this.db
+      .select({
+        id: request.id,
+        firstName: request.firstName,
+        surname: request.surname,
+        companyName: request.companyName,
+        page: request.page,
+        eventDays: request.eventDays,
+      })
+      .from(request)
+      .where(
+        and(
+          eq(request.type, 'booking'),
+          eq(request.status, 'new'),
+          isNotNull(request.eventDays),
+        ),
+      );
+
+    const start = `${from}T00:00`;
+    const end = `${addDay(to)}T00:00`;
+    return rows
+      .flatMap((row) =>
+        (row.eventDays ?? []).flatMap((eventDay) => {
+          const period = requestedPeriod(eventDay);
+          if (!period || period.startAt >= end || period.endAt <= start) {
+            return [];
+          }
+          return [
+            {
+              requestId: row.id,
+              name: [row.firstName, row.surname].filter(Boolean).join(' '),
+              companyName: row.companyName,
+              page: row.page,
+              ...period,
+            },
+          ];
+        }),
+      )
+      .sort(
+        (a, b) =>
+          a.startAt.localeCompare(b.startAt) || a.requestId - b.requestId,
+      );
   }
 
   /**
@@ -913,7 +970,8 @@ export class CommissionService {
     accept: boolean,
   ): Promise<MyAssignmentDto> {
     const found = await this.myAssignment(userId, id);
-    if (accept && found.response !== 'pending') {
+    // One answer: once confirmed, only who plans it can take you off it
+    if (found.response !== 'pending') {
       throw new ConflictException('This assignment is not waiting for you');
     }
     const [row] = await this.db
@@ -934,21 +992,24 @@ export class CommissionService {
       )
       .where(eq(assignment.id, id));
 
-    // Who assigned them; else every administrator and manager
-    const to = row?.assignedBy
-      ? [row.assignedBy]
-      : (
-          await this.db
-            .select({ id: user.id })
-            .from(user)
-            .where(
-              and(
-                eq(user.active, 1),
-                inArray(user.role, [Role.ADMINISTRATOR, Role.MANAGER]),
-              ),
-            )
-        ).map((u) => u.id);
-    for (const recipient of to.filter((r) => r !== userId)) {
+    // Every administrator and manager, and who assigned them (whatever
+    // their role); not the one answering
+    const planners = (
+      await this.db
+        .select({ id: user.id })
+        .from(user)
+        .where(
+          and(
+            eq(user.active, 1),
+            inArray(user.role, [Role.ADMINISTRATOR, Role.MANAGER]),
+          ),
+        )
+    ).map((u) => u.id);
+    const to = new Set(
+      row?.assignedBy ? [row.assignedBy, ...planners] : planners,
+    );
+    to.delete(userId);
+    for (const recipient of to) {
       await this.tell(recipient, accept ? 'accepted' : 'declined', id, userId);
     }
     if (!accept) {
@@ -1099,17 +1160,34 @@ export class CommissionService {
   }
 
   /** Who can do an assignment: active accounts except clients. */
-  async employeeOptions(): Promise<EmployeeOptionDto[]> {
-    return this.db
+  /**
+   * Who can do a job. Their home address and rates (for the route and the
+   * fee) only go to those who set fees: administrators and managers.
+   */
+  async employeeOptions(by: Actor): Promise<EmployeeOptionDto[]> {
+    const rows = await this.db
       .select({
         id: user.id,
         name: user.name,
         lastname: user.lastname,
         role: user.role,
+        address: user.address,
+        latitude: user.latitude,
+        longitude: user.longitude,
+        hourlyRate: user.hourlyRate,
+        kmRate: user.kmRate,
       })
       .from(user)
       .where(and(eq(user.active, 1), inArray(user.role, EMPLOYEE_ROLES)))
       .orderBy(asc(user.name), asc(user.lastname));
+    return rows.map(
+      ({ address, latitude, longitude, hourlyRate, kmRate, ...rest }) => ({
+        ...rest,
+        travel: by.canAssign
+          ? { address, latitude, longitude, hourlyRate, kmRate }
+          : null,
+      }),
+    );
   }
 
   private async getAssignment(id: number): Promise<AssignmentResponseDto> {

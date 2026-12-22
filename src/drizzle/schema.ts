@@ -464,12 +464,17 @@ export const assignment = mysqlTable(
     // What the one doing it gets for it (a subcontractor's fee), and when
     // that was paid to them
     fee: decimal('FEE', { precision: 10, scale: 2, mode: 'number' }),
+    // By the hour: the rate the fee above follows from, with the job's hours.
+    // Empty for a fixed amount
+    feeRate: decimal('FEE_RATE', { precision: 10, scale: 2, mode: 'number' }),
     // Their mileage allowance, apart from the fee; paid together with it
     travelFee: decimal('TRAVEL_FEE', {
       precision: 10,
       scale: 2,
       mode: 'number',
     }),
+    // A job of several days: there and back every day, or one trip (they stay)
+    travelPerDay: tinyint('TRAVEL_PER_DAY').default(1).notNull(),
     feePaidAt: datetime('FEE_PAID_AT', { mode: 'string' }),
     // The delivery agreed with the client: the last day
     deliveryDue: date('DELIVERY_DUE', { mode: 'string' }),

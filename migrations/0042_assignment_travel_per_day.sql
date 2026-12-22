@@ -1,0 +1,1 @@
+ALTER TABLE `assignment` ADD `TRAVEL_PER_DAY` tinyint DEFAULT 1 NOT NULL;

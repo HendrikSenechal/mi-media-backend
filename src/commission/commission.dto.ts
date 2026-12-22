@@ -1,6 +1,7 @@
 import { ApiProperty, PartialType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  IsBoolean,
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
@@ -133,6 +134,19 @@ export class AssignmentInputDto {
   @ApiProperty({
     required: false,
     nullable: true,
+    example: 45,
+    description:
+      'Paid by the hour at this rate: the fee is then worked out from the periods, and `fee` is ignored. Null for a fixed amount (administrators and managers only)',
+  })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(9999)
+  feeRate?: number | null;
+
+  @ApiProperty({
+    required: false,
+    nullable: true,
     example: 35.2,
     description:
       'Their mileage allowance, apart from the fee (administrators and managers only)',
@@ -142,6 +156,15 @@ export class AssignmentInputDto {
   @Min(0)
   @Max(99999999)
   travelFee?: number | null;
+
+  @ApiProperty({
+    required: false,
+    description:
+      'On a job of several days: whether they drive there and back every day (the default) or once (administrators and managers only)',
+  })
+  @IsOptional()
+  @IsBoolean()
+  travelPerDay?: boolean;
 
   @ApiProperty({
     required: false,
@@ -380,9 +403,21 @@ export class AssignmentResponseDto {
   @ApiProperty({
     nullable: true,
     type: Number,
+    description: 'The hourly rate the fee follows from; null: a fixed amount',
+  })
+  feeRate: number | null;
+
+  @ApiProperty({
+    nullable: true,
+    type: Number,
     description: 'Their mileage allowance, apart from the fee',
   })
   travelFee: number | null;
+
+  @ApiProperty({
+    description: 'There and back every day of the job, or one trip',
+  })
+  travelPerDay: boolean;
 
   @ApiProperty({ nullable: true, type: String, example: '2027-07-05' })
   feePaidAt: string | null;
@@ -457,6 +492,13 @@ export class CommissionSummaryDto {
     description: 'The prices of its assignments added up',
   })
   totalAmount: number;
+
+  @ApiProperty({
+    example: 640,
+    description:
+      'The fees and mileage allowances of its assignments added up (of a cancelled job, or a cancelled or declined commission, only what was paid)',
+  })
+  totalFees: number;
 
   @ApiProperty({ nullable: true, type: String, example: 'F2027-0042' })
   invoiceNumber: string | null;

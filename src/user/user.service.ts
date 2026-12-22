@@ -400,7 +400,7 @@ export class UserService {
         if (dto.unpaid && !current.unpaid) {
           await tx
             .update(assignment)
-            .set({ fee: null, travelFee: null })
+            .set({ fee: null, feeRate: null, travelFee: null })
             .where(
               and(eq(assignment.employeeId, id), isNull(assignment.feePaidAt)),
             );

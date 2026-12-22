@@ -32,6 +32,19 @@ export function deliveryFits(
 // Sums of money, rounded to cents (fees are stored with two decimals)
 const cents = (value: number) => Math.round(value * 100) / 100;
 
+/** What a job pays by the hour: all its periods at the rate; none without hours. */
+export function hourlyFee(
+  rate: number,
+  periods: { startAt: string; endAt: string }[],
+): number | null {
+  const time = (value: string) => Date.parse(`${value.slice(0, 16)}Z`);
+  const ms = periods.reduce(
+    (sum, p) => sum + Math.max(0, time(p.endAt) - time(p.startAt)),
+    0,
+  );
+  return ms ? cents(cents(ms / 3_600_000) * rate) : null;
+}
+
 export interface OwedJob {
   assignmentId: number;
   assignmentTitle: string;

@@ -288,6 +288,20 @@
       "when": 1797873600451,
       "tag": "0040_assignment_declined",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "5",
+      "when": 1797929220612,
+      "tag": "0041_assignment_fee_rate",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "5",
+      "when": 1797930553764,
+      "tag": "0042_assignment_travel_per_day",
+      "breakpoints": true
     }
   ]
 }

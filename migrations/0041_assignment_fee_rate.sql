@@ -1,0 +1,1 @@
+ALTER TABLE `assignment` ADD `FEE_RATE` decimal(10,2);

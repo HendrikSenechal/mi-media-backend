@@ -2,6 +2,7 @@ import {
   addDays,
   daysBetween,
   deliveryFits,
+  hourlyFee,
   owedPerPerson,
   requestedPeriod,
   type OwedJob,
@@ -17,6 +18,25 @@ describe('days', () => {
   it('adds days across months and years', () => {
     expect(addDays('2027-12-30', 3)).toBe('2028-01-02');
     expect(addDays('2028-03-01', -1)).toBe('2028-02-29');
+  });
+});
+
+describe('hourlyFee', () => {
+  it('adds up the hours of every day, past midnight too', () => {
+    expect(
+      hourlyFee(45, [
+        { startAt: '2027-06-12T14:00', endAt: '2027-06-12T18:30' },
+        { startAt: '2027-06-13T22:00', endAt: '2027-06-14T01:00' },
+      ]),
+    ).toBe(337.5);
+  });
+
+  it('rounds to cents, and is none without hours', () => {
+    const periods = [
+      { startAt: '2027-06-12T14:00', endAt: '2027-06-12T14:20' },
+    ];
+    expect(hourlyFee(40, periods)).toBe(13.2);
+    expect(hourlyFee(40, [])).toBeNull();
   });
 });
 

@@ -84,6 +84,7 @@ import {
   addDays,
   daysBetween,
   deliveryFits,
+  hourlyFee,
   owedPerPerson,
   requestedPeriod,
 } from './commission.rules';
@@ -312,8 +313,12 @@ export class CommissionService {
             type: assignment.type,
             n: count(),
             total: sum(assignment.amount),
+            fees: sum(
+              sql`case when (${assignment.status} <> 'cancelled' and ${commission.status} not in ('cancelled', 'declined')) or ${assignment.feePaidAt} is not null then coalesce(${assignment.fee}, 0) + coalesce(${assignment.travelFee}, 0) else 0 end`,
+            ),
           })
           .from(assignment)
+          .innerJoin(commission, eq(commission.id, assignment.commissionId))
           .where(inArray(assignment.commissionId, ids))
           .groupBy(assignment.commissionId, assignment.type)
       : [];
@@ -325,6 +330,10 @@ export class CommissionService {
       counts
         .filter((c) => c.commissionId === id)
         .reduce((total, c) => total + Number(c.total ?? 0), 0);
+    const feesOf = (id: number) =>
+      counts
+        .filter((c) => c.commissionId === id)
+        .reduce((total, c) => total + Number(c.fees ?? 0), 0);
     const typesOf = (id: number) =>
       sortTypes(counts.filter((c) => c.commissionId === id).map((c) => c.type));
 
@@ -334,6 +343,7 @@ export class CommissionService {
         assignmentCount: countOf(row.commission.id),
         assignmentTypes: typesOf(row.commission.id),
         totalAmount: totalOf(row.commission.id),
+        totalFees: feesOf(row.commission.id),
         firstStart: row.firstStart ? fromDb(String(row.firstStart)) : null,
         lastEnd: row.lastEnd ? fromDb(String(row.lastEnd)) : null,
       }),
@@ -686,6 +696,14 @@ export class CommissionService {
           (total, a) => total + (a.amount ?? 0),
           0,
         ),
+        totalFees: assignments
+          .filter(
+            (a) =>
+              (a.status !== 'cancelled' &&
+                !INACTIVE_COMMISSION.includes(c.status)) ||
+              a.feePaidAt,
+          )
+          .reduce((total, a) => total + (a.fee ?? 0) + (a.travelFee ?? 0), 0),
         firstStart: periods.length
           ? periods.map((p) => p.startAt).sort()[0]
           : null,
@@ -718,7 +736,7 @@ export class CommissionService {
     const createdBy = actor.id;
     await this.assertClient(dto.clientId);
     if (dto.locationId) await this.assertLocations([dto.locationId]);
-    const assignments = dto.assignments ?? [];
+    const assignments = (dto.assignments ?? []).map((a) => withHourlyFee(a));
     if (assignments.some((a) => a.employeeId || setsFee(a))) {
       assertCanAssign(actor);
     }
@@ -824,9 +842,10 @@ export class CommissionService {
 
   async addAssignment(
     commissionId: number,
-    dto: AssignmentInputDto,
+    input: AssignmentInputDto,
     actor: Actor,
   ): Promise<AssignmentResponseDto> {
+    const dto = withHourlyFee(input);
     const found = await this.getById(commissionId);
     if (dto.employeeId || setsFee(dto)) assertCanAssign(actor);
     await this.assertAssignment(dto);
@@ -850,18 +869,26 @@ export class CommissionService {
    */
   async updateAssignment(
     id: number,
-    dto: UpdateAssignmentDto,
+    input: UpdateAssignmentDto,
     actor: Actor,
   ): Promise<AssignmentResponseDto> {
     const setBy = actor.id;
     const found = await this.getAssignment(id);
+    const dto = withHourlyFee(input, found);
     // Someone else on it: only who may assign, and they're asked again
     const before = found.employee?.id ?? null;
     const reassigned =
       dto.employeeId !== undefined && (dto.employeeId ?? null) !== before;
-    // Its fee changes only by who may assign (sent back unchanged is fine)
+    // Its fee changes only by who may assign (sent back unchanged is fine);
+    // by the hour, the fee itself just follows the days
+    const feeRate = dto.feeRate !== undefined ? dto.feeRate : found.feeRate;
     const feeChanged =
-      (dto.fee !== undefined && (dto.fee ?? null) !== found.fee) ||
+      feeRate !== found.feeRate ||
+      (dto.travelPerDay !== undefined &&
+        dto.travelPerDay !== found.travelPerDay) ||
+      (feeRate === null &&
+        dto.fee !== undefined &&
+        (dto.fee ?? null) !== found.fee) ||
       (dto.travelFee !== undefined &&
         (dto.travelFee ?? null) !== found.travelFee) ||
       (dto.feePaidAt !== undefined &&
@@ -1296,6 +1323,8 @@ export class CommissionService {
           : null,
       amount: a.amount === null ? null : Number(a.amount),
       fee: a.fee === null ? null : Number(a.fee),
+      feeRate: a.feeRate === null ? null : Number(a.feeRate),
+      travelPerDay: Boolean(a.travelPerDay),
       travelFee: a.travelFee === null ? null : Number(a.travelFee),
       feePaidAt: a.feePaidAt ? a.feePaidAt.slice(0, 10) : null,
       deliveryDue: a.deliveryDue,
@@ -1660,7 +1689,7 @@ async function insertAssignment(
 async function dropFeeIfUnpaid(tx: Tx, id: number) {
   await tx
     .update(assignment)
-    .set({ fee: null, travelFee: null })
+    .set({ fee: null, feeRate: null, travelFee: null })
     .where(
       and(
         eq(assignment.id, id),
@@ -1792,17 +1821,45 @@ function assignmentValues(
   if (dto.employeeId !== undefined) changes.employeeId = dto.employeeId;
   if (dto.amount !== undefined) changes.amount = dto.amount;
   if (dto.fee !== undefined) changes.fee = dto.fee;
+  if (dto.feeRate !== undefined) changes.feeRate = dto.feeRate;
   if (dto.travelFee !== undefined) changes.travelFee = dto.travelFee;
+  if (dto.travelPerDay !== undefined)
+    changes.travelPerDay = dto.travelPerDay ? 1 : 0;
   if (dto.feePaidAt !== undefined) changes.feePaidAt = date(dto.feePaidAt);
   if (dto.deliveryDue !== undefined)
     changes.deliveryDue = dto.deliveryDue || null;
   return changes;
 }
 
+/**
+ * Paid by the hour: the fee follows from the rate and the job's days,
+ * whatever amount came with it. One that's already paid stays what was paid,
+ * unless its rate changes. A fixed amount stays as given.
+ */
+function withHourlyFee<T extends UpdateAssignmentDto>(
+  dto: T,
+  found?: AssignmentResponseDto,
+): T {
+  const before = found?.feeRate ?? null;
+  const rate = dto.feeRate !== undefined ? dto.feeRate : before;
+  if (rate === null) return dto;
+  const paid =
+    dto.feePaidAt !== undefined
+      ? found?.feePaidAt && dto.feePaidAt
+      : found?.feePaidAt;
+  const fee =
+    paid && rate === before
+      ? found!.fee
+      : hourlyFee(rate, dto.periods ?? found?.periods ?? []);
+  return { ...dto, fee };
+}
+
 /** Whether these values set a fee or its payment (not just leave them empty). */
 const setsFee = (dto: UpdateAssignmentDto) =>
   (dto.fee !== undefined && dto.fee !== null) ||
+  (dto.feeRate !== undefined && dto.feeRate !== null) ||
   (dto.travelFee !== undefined && dto.travelFee !== null) ||
+  dto.travelPerDay === false ||
   (dto.feePaidAt !== undefined && dto.feePaidAt !== null);
 
 /**
@@ -1845,6 +1902,7 @@ function toSummary(
     | 'assignmentCount'
     | 'assignmentTypes'
     | 'totalAmount'
+    | 'totalFees'
     | 'firstStart'
     | 'lastEnd'
   >,

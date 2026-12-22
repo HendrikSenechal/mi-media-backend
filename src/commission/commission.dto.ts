@@ -31,6 +31,7 @@ export const COMMISSION_STATUSES: CommissionStatus[] = [
   'offer',
   'declined',
   'confirmed',
+  'delivered',
   'done',
   'cancelled',
 ];

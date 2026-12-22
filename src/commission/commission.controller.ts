@@ -311,6 +311,23 @@ export class CommissionController {
     return this.extractService.extract(files);
   }
 
+  @ApiResponse({
+    status: 200,
+    description:
+      'A request from the website read by the AI into the new commission form; nothing is saved',
+    type: ExtractedCommissionDto,
+  })
+  @ApiResponse({ status: 404, description: 'No such request' })
+  @ApiResponse({ status: 429, description: 'The AI is at its free limit' })
+  @ApiResponse({ status: 503, description: 'No AI key, or no answer' })
+  @HttpCode(HttpStatus.OK)
+  @Post('extract/request/:requestId')
+  extractRequest(
+    @Param('requestId', ParseIntPipe) requestId: number,
+  ): Promise<ExtractedCommissionDto> {
+    return this.extractService.extractRequest(requestId);
+  }
+
   @ApiResponse({ status: 201, type: CommissionResponseDto })
   @ApiResponse({
     status: 409,

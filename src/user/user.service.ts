@@ -17,6 +17,7 @@ import { StorageService } from '../storage/storage.service';
 import { MediaRow } from '../media/media.service';
 import { ALLOWED_TYPES } from '../media/media.constants';
 import { AuthService } from '../auth/auth.service';
+import { settleCommissions } from '../commission/commission.settle';
 import {
   ChangePasswordRequestDto,
   CreateUserRequestDto,
@@ -405,6 +406,8 @@ export class UserService {
               and(eq(assignment.employeeId, id), isNull(assignment.feePaidAt)),
             );
         }
+        // Working with or without pay changes what's still owed
+        if (dto.unpaid !== undefined) await settleCommissions(tx);
       });
     }
 
@@ -458,6 +461,7 @@ export class UserService {
         .for('update');
 
       await tx.delete(user).where(eq(user.id, id));
+      await settleCommissions(tx);
       if (existing) {
         await tx.delete(media).where(eq(media.id, existing.media.id));
       }

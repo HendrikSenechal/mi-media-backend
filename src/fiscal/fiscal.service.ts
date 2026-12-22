@@ -61,7 +61,7 @@ export const commissionDay = sql<
 >`(SELECT DATE(MAX(${assignmentPeriod.endAt}) - INTERVAL 1 SECOND) FROM ${assignmentPeriod} INNER JOIN ${assignment} ON ${assignment.id} = ${assignmentPeriod.assignmentId} WHERE ${assignment.commissionId} = ${commission.id})`;
 
 // The commissions whose assignments count as revenue
-export const COUNTED_STATUSES = ['confirmed', 'done'] as const;
+export const COUNTED_STATUSES = ['confirmed', 'delivered', 'done'] as const;
 
 // Today in Belgian time
 const today = () =>

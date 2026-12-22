@@ -41,6 +41,7 @@ const LABELS = {
     offer: 'Offerte verstuurd',
     declined: 'Offerte afgewezen',
     confirmed: 'Bevestigd',
+    delivered: 'Afgeleverd',
     done: 'Afgerond',
     cancelled: 'Geannuleerd',
   },

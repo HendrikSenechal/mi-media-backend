@@ -258,6 +258,28 @@ export class AiService {
   }
 
   /**
+   * A text (a request from the website) read the same way: by Groq, then by
+   * the Gemini models. The answer as it is.
+   */
+  async readText(system: string, prompt: string): Promise<string> {
+    const models = [
+      ...(this.translator ? [this.translator] : []),
+      ...this.readers,
+    ];
+    if (!models.length) {
+      throw new ServiceUnavailableException(
+        'Reading a request needs GROQ_API_KEY or GEMINI_API_KEY',
+      );
+    }
+    const messages: ModelMessage[] = [{ role: 'user', content: prompt }];
+    return this.firstAnswer(
+      system,
+      models.map((model) => [model, messages]),
+      READ_OPTIONS,
+    );
+  }
+
+  /**
    * A tiny test request to every model (the status page), plus how each did
    * on its last real request.
    */

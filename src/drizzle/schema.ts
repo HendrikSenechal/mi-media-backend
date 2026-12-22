@@ -341,10 +341,17 @@ export const location = mysqlTable(
 );
 
 // The agreement with the client: new (no offer sent yet), an offer
-// (declined or confirmed), done once every assignment is delivered, or
+// (declined or confirmed), delivered (set by hand once the client has the
+// files), done by itself once the client and the employees are paid, or
 // cancelled
 export type CommissionStatus =
-  'new' | 'offer' | 'declined' | 'confirmed' | 'done' | 'cancelled';
+  | 'new'
+  | 'offer'
+  | 'declined'
+  | 'confirmed'
+  | 'delivered'
+  | 'done'
+  | 'cancelled';
 // How far an assignment's production is (its track and trace), or cancelled
 export type AssignmentStatus =
   | 'planned'

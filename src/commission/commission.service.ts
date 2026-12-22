@@ -88,6 +88,7 @@ import {
   owedPerPerson,
   requestedPeriod,
 } from './commission.rules';
+import { settleCommissions } from './commission.settle';
 
 // Who does something: assigning employees, and their fees, is for
 // administrators and managers
@@ -784,6 +785,7 @@ export class CommissionService {
           })
           .where(eq(request.id, dto.requestId));
       }
+      await settleCommissions(tx, id);
       return id;
     });
     for (const assignmentId of added) await this.askEmployee(assignmentId);
@@ -795,7 +797,7 @@ export class CommissionService {
     dto: UpdateCommissionDto,
   ): Promise<CommissionResponseDto> {
     const found = await this.getById(id);
-    // In a closed quarter its client, status (other than confirmed and done)
+    // In a closed quarter its client, status (other than confirmed, delivered and done)
     // and invoice stay as they are
     const counted = (status: CommissionStatus) =>
       (COUNTED_STATUSES as readonly string[]).includes(status);
@@ -817,10 +819,10 @@ export class CommissionService {
     if (dto.title !== undefined) changes.title = dto.title.trim();
     if (dto.clientId !== undefined) changes.clientId = dto.clientId;
     if (Object.keys(changes).length) {
-      await this.db
-        .update(commission)
-        .set(changes)
-        .where(eq(commission.id, id));
+      await this.db.transaction(async (tx) => {
+        await tx.update(commission).set(changes).where(eq(commission.id, id));
+        await settleCommissions(tx, id);
+      });
     }
     return this.getById(id);
   }
@@ -856,7 +858,7 @@ export class CommissionService {
     );
     const id = await this.db.transaction(async (tx) => {
       const id = await insertAssignment(tx, commissionId, dto, actor.id);
-      await syncDone(tx, commissionId);
+      await settleCommissions(tx, commissionId);
       return id;
     });
     await this.askEmployee(id);
@@ -948,7 +950,7 @@ export class CommissionService {
         await insertPeriods(tx, id, dto.periods);
       }
       await dropFeeIfUnpaid(tx, id);
-      await syncDone(tx, found.commissionId);
+      await settleCommissions(tx, found.commissionId);
     });
     if (reassigned) {
       // The one taken off it hears so (unless they did it themselves)
@@ -1204,7 +1206,7 @@ export class CommissionService {
     );
     await this.db.transaction(async (tx) => {
       await tx.delete(assignment).where(eq(assignment.id, id));
-      await syncDone(tx, found.commissionId);
+      await settleCommissions(tx, found.commissionId);
     });
   }
 
@@ -1458,10 +1460,15 @@ export class CommissionService {
         `No fee to pay on assignment ${missing.join(', ')}`,
       );
     }
-    await this.db
-      .update(assignment)
-      .set({ feePaidAt: date(paidAt ?? today) })
-      .where(and(inArray(assignment.id, unique), isNull(assignment.feePaidAt)));
+    await this.db.transaction(async (tx) => {
+      await tx
+        .update(assignment)
+        .set({ feePaidAt: date(paidAt ?? today) })
+        .where(
+          and(inArray(assignment.id, unique), isNull(assignment.feePaidAt)),
+        );
+      await settleCommissions(tx);
+    });
     return this.owed();
   }
 
@@ -1749,35 +1756,6 @@ async function insertStep(
 /** Whether a kind of work has this step (cancelled always fits). */
 const stepFits = (step: AssignmentStatus, type: AssignmentType) =>
   step === 'cancelled' || ASSIGNMENT_STEPS[type].includes(step);
-
-/**
- * A confirmed commission is done once all its assignments (the cancelled
- * left aside) are delivered, and confirmed again when one no longer is.
- */
-async function syncDone(tx: Tx, commissionId: number) {
-  const [found] = await tx
-    .select({ status: commission.status })
-    .from(commission)
-    .where(eq(commission.id, commissionId));
-  if (found?.status !== 'confirmed' && found?.status !== 'done') return;
-  const statuses = (
-    await tx
-      .select({ status: assignment.status })
-      .from(assignment)
-      .where(eq(assignment.commissionId, commissionId))
-  )
-    .map((a) => a.status)
-    .filter((status) => status !== 'cancelled');
-  const delivered =
-    statuses.length > 0 && statuses.every((status) => status === 'delivered');
-  const status = delivered ? 'done' : 'confirmed';
-  if (status !== found.status) {
-    await tx
-      .update(commission)
-      .set({ status })
-      .where(eq(commission.id, commissionId));
-  }
-}
 
 async function insertPeriods(
   tx: Tx,

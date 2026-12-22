@@ -954,7 +954,7 @@ COMMISSIONS.push(
     title: 'Productfoto’s Techwave',
     description: 'Testdata. Nieuwe lijn hardware voor de webshop.',
     category: 'corporate',
-    status: 'done',
+    status: 'delivered',
     assignments: [
       {
         type: 'photo',
@@ -1084,7 +1084,7 @@ COMMISSIONS.push(
     title: 'Teamportretten Studio Noord',
     description: 'Testdata. Nieuwe portretten voor de website en LinkedIn.',
     category: 'corporate',
-    status: 'done',
+    status: 'delivered',
     assignments: [
       {
         type: 'photo',

@@ -7,12 +7,12 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, eq, ne } from 'drizzle-orm';
+import { and, asc, eq, isNull, ne } from 'drizzle-orm';
 import {
   type DatabaseProvider,
   InjectDrizzle,
 } from '../drizzle/drizzle.provider';
-import { media, user } from '../drizzle/schema';
+import { assignment, isGreyish, media, user } from '../drizzle/schema';
 import { StorageService } from '../storage/storage.service';
 import { MediaRow } from '../media/media.service';
 import { ALLOWED_TYPES } from '../media/media.constants';
@@ -268,6 +268,8 @@ export class UserService {
         active: user.active,
         hourlyRate: user.hourlyRate,
         kmRate: user.kmRate,
+        unpaid: user.unpaid,
+        calendarColour: user.calendarColour,
         avatarKey: media.storageKey,
       })
       .from(user)
@@ -283,6 +285,8 @@ export class UserService {
         active: user.active,
         hourlyRate: user.hourlyRate,
         kmRate: user.kmRate,
+        unpaid: user.unpaid,
+        calendarColour: user.calendarColour,
       })
       .from(user)
       .where(eq(user.id, id));
@@ -293,6 +297,7 @@ export class UserService {
       ...(await this.getById(id)),
       ...row,
       active: Boolean(row.active),
+      unpaid: Boolean(row.unpaid),
     };
   }
 
@@ -307,6 +312,7 @@ export class UserService {
     }
     const email = dto.email.trim();
     await this.assertEmailFree(email);
+    assertColour(dto.calendarColour);
 
     const [{ id }] = await this.db
       .insert(user)
@@ -319,6 +325,8 @@ export class UserService {
         ...addressChanges(dto),
         hourlyRate: dto.hourlyRate ?? null,
         kmRate: dto.kmRate ?? null,
+        unpaid: dto.unpaid ? 1 : 0,
+        calendarColour: dto.calendarColour ?? null,
       })
       .$returningId();
 
@@ -366,6 +374,7 @@ export class UserService {
       ((dto.role !== undefined && dto.role !== Role.ADMINISTRATOR) ||
         dto.active === false);
     if (losesAdmin) await this.assertNotLastAdmin(id);
+    assertColour(dto.calendarColour);
 
     const changes = {
       name: dto.name?.trim(),
@@ -376,13 +385,27 @@ export class UserService {
       ...addressChanges(dto),
       hourlyRate: dto.hourlyRate,
       kmRate: dto.kmRate,
+      unpaid: dto.unpaid === undefined ? undefined : dto.unpaid ? 1 : 0,
+      calendarColour: dto.calendarColour,
     };
     if (changes.email !== undefined) {
       await this.assertEmailFree(changes.email, id);
     }
 
     if (Object.values(changes).some((value) => value !== undefined)) {
-      await this.db.update(user).set(changes).where(eq(user.id, id));
+      await this.db.transaction(async (tx) => {
+        await tx.update(user).set(changes).where(eq(user.id, id));
+        // Without pay from now on: the fees not paid yet on their jobs go
+        // (the ones already paid stay, as what happened)
+        if (dto.unpaid && !current.unpaid) {
+          await tx
+            .update(assignment)
+            .set({ fee: null, travelFee: null })
+            .where(
+              and(eq(assignment.employeeId, id), isNull(assignment.feePaidAt)),
+            );
+        }
+      });
     }
 
     return this.getManaged(id);
@@ -449,12 +472,17 @@ export class UserService {
   private async toManaged(row: {
     avatarKey: string | null;
     active: number;
+    unpaid: number;
     [key: string]: unknown;
   }): Promise<ManagedUserResponseDto> {
-    const { avatarKey, active, ...rest } = row;
+    const { avatarKey, active, unpaid, ...rest } = row;
     return {
-      ...(rest as Omit<ManagedUserResponseDto, 'active' | 'avatarUrl'>),
+      ...(rest as Omit<
+        ManagedUserResponseDto,
+        'active' | 'unpaid' | 'avatarUrl'
+      >),
       active: Boolean(active),
+      unpaid: Boolean(unpaid),
       avatarUrl: avatarKey ? await this.storage.getUrl(avatarKey) : null,
     };
   }
@@ -536,6 +564,15 @@ function assertNotAdministrator(role: string) {
   if (role === Role.ADMINISTRATOR) {
     throw new ForbiddenException(
       'Managers cannot change administrator accounts',
+    );
+  }
+}
+
+// A calendar colour must stand apart from the grey of a job nobody is on
+function assertColour(hex: string | null | undefined): void {
+  if (hex && isGreyish(hex)) {
+    throw new BadRequestException(
+      'This calendar colour is too close to grey (the colour of a job without an employee)',
     );
   }
 }

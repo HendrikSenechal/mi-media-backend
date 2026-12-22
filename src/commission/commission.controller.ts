@@ -11,8 +11,20 @@ import {
   Patch,
   Post,
   Query,
+  UploadedFiles,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { FilesInterceptor } from '@nestjs/platform-express';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import { CommissionExtractService } from './commission-extract.service';
+import { ExtractedCommissionDto } from './commission-extract.dto';
 import { type Actor, CommissionService } from './commission.service';
 import {
   AssignmentInputDto,
@@ -53,17 +65,30 @@ const FIGURES_ROLES: string[] = [Role.ADMINISTRATOR, Role.MANAGER, Role.EDITOR];
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
+// Screenshots of a conversation to read into a commission
+const MAX_SCREENSHOTS = 8;
+const MAX_SCREENSHOT_SIZE = 10 * 1024 * 1024; // 10 MB
+
 @ApiTags('Commissions')
 @ApiBearerAuth()
 @Roles(Role.ADMINISTRATOR, Role.MANAGER, Role.EDITOR)
 @Controller('commissions')
 export class CommissionController {
-  constructor(private readonly commissionService: CommissionService) {}
+  constructor(
+    private readonly commissionService: CommissionService,
+    private readonly extractService: CommissionExtractService,
+  ) {}
 
   @ApiResponse({ status: 200, type: CommissionListResponseDto })
   @ApiQuery({ name: 'search', required: false })
   @ApiQuery({ name: 'status', required: false, enum: COMMISSION_STATUSES })
   @ApiQuery({ name: 'clientId', required: false, type: Number })
+  @ApiQuery({
+    name: 'employees',
+    required: false,
+    example: '21,22',
+    description: 'Only commissions with a job for one of these people (ids)',
+  })
   @ApiQuery({
     name: 'year',
     required: false,
@@ -77,6 +102,7 @@ export class CommissionController {
     @Query('search') search?: string,
     @Query('status') status?: string,
     @Query('clientId') clientId?: string,
+    @Query('employees') employees?: string,
     @Query('near') near?: string,
     @Query('year') year?: string,
     @Query('page') page?: string,
@@ -89,6 +115,10 @@ export class CommissionController {
         : undefined,
       clientId:
         clientId && /^\d+$/.test(clientId) ? Number(clientId) : undefined,
+      employeeIds: (employees ?? '')
+        .split(',')
+        .filter((id) => /^\d+$/.test(id))
+        .map(Number),
       near: near && /^\d{4}-\d{2}-\d{2}$/.test(near) ? near : undefined,
       year: year && /^\d{4}$/.test(year) ? Number(year) : undefined,
       slice: pageSlice(page, limit),
@@ -248,6 +278,37 @@ export class CommissionController {
     @Param('id', ParseIntPipe) id: number,
   ): Promise<CommissionResponseDto> {
     return this.commissionService.getById(id);
+  }
+
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['files'],
+      properties: {
+        files: { type: 'array', items: { type: 'string', format: 'binary' } },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Screenshots of a conversation with a client (a chat, an email) read by the AI into the new commission form; nothing is saved',
+    type: ExtractedCommissionDto,
+  })
+  @ApiResponse({ status: 429, description: 'The AI is at its free limit' })
+  @ApiResponse({ status: 503, description: 'No AI key, or no answer' })
+  @HttpCode(HttpStatus.OK)
+  @Post('extract')
+  @UseInterceptors(
+    FilesInterceptor('files', MAX_SCREENSHOTS, {
+      limits: { fileSize: MAX_SCREENSHOT_SIZE },
+    }),
+  )
+  async extract(
+    @UploadedFiles() files: Express.Multer.File[] = [],
+  ): Promise<ExtractedCommissionDto> {
+    return this.extractService.extract(files);
   }
 
   @ApiResponse({ status: 201, type: CommissionResponseDto })

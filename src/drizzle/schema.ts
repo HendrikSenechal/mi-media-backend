@@ -24,6 +24,17 @@ export interface MediaVariant {
   sizeBytes: number;
 }
 
+// A colour in the calendars, as a hex code (#rrggbb): the webapp offers
+// Google Calendar's colours
+export const CALENDAR_COLOUR = /^#[0-9a-f]{6}$/;
+
+// Too close to grey to tell from a job nobody is on yet (grey in the
+// calendar): the channels lie less than 40 apart
+export function isGreyish(hex: string): boolean {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return Math.max(r, g, b) - Math.min(r, g, b) < 40;
+}
+
 export const user = mysqlTable('user', {
   id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
   active: tinyint('ACTIVE').default(1).notNull(),
@@ -66,6 +77,12 @@ export const user = mysqlTable('user', {
     mode: 'number',
   }),
   kmRate: decimal('KM_RATE', { precision: 6, scale: 2, mode: 'number' }),
+  // Works without pay (the owner, a volunteer): their jobs carry no fee and
+  // they never show among the fees still owed
+  unpaid: tinyint('UNPAID').default(0).notNull(),
+  // Their colour in the calendars, chosen by an administrator or manager
+  // as a hex code (#0b8043); empty: one given automatically
+  calendarColour: varchar('CALENDAR_COLOUR', { length: 20 }),
 });
 
 export const media = mysqlTable(
@@ -303,6 +320,9 @@ export const location = mysqlTable(
     country: varchar('COUNTRY', { length: 2 }).default('BE').notNull(),
     latitude: decimal('LATITUDE', { precision: 9, scale: 6, mode: 'number' }),
     longitude: decimal('LONGITUDE', { precision: 9, scale: 6, mode: 'number' }),
+    // The place on Google Maps it was picked from, so it's picked again
+    // instead of saved twice
+    googlePlaceId: varchar('GOOGLE_PLACE_ID', { length: 255 }),
     // Practical notes: parking, loading dock, contact on site...
     notes: text('NOTES'),
     isActive: tinyint('IS_ACTIVE').default(1).notNull(),
@@ -314,13 +334,17 @@ export const location = mysqlTable(
       .onUpdateNow()
       .notNull(),
   },
-  (table) => [index('idx_location_name').on(table.name)],
+  (table) => [
+    index('idx_location_name').on(table.name),
+    unique('idx_location_google_place').on(table.googlePlaceId),
+  ],
 );
 
-// The agreement with the client: an offer (declined or confirmed), done once
-// every assignment is delivered, or cancelled
+// The agreement with the client: new (no offer sent yet), an offer
+// (declined or confirmed), done once every assignment is delivered, or
+// cancelled
 export type CommissionStatus =
-  'offer' | 'declined' | 'confirmed' | 'done' | 'cancelled';
+  'new' | 'offer' | 'declined' | 'confirmed' | 'done' | 'cancelled';
 // How far an assignment's production is (its track and trace), or cancelled
 export type AssignmentStatus =
   | 'planned'
@@ -358,7 +382,7 @@ export const commission = mysqlTable(
       .notNull(),
     status: varchar('STATUS', { length: 10 })
       .$type<CommissionStatus>()
-      .default('offer')
+      .default('new')
       .notNull(),
     // Where it happens, for all its assignments
     locationId: bigint('LOCATION_ID', { mode: 'number' }).references(
@@ -423,6 +447,13 @@ export const assignment = mysqlTable(
     // when the one assigning took it on themselves.
     response: varchar('RESPONSE', { length: 10 }).$type<AssignmentResponse>(),
     respondedAt: datetime('RESPONDED_AT', { mode: 'string' }),
+    // The last one who said they aren't available, and when; forgotten once
+    // someone else is put on it
+    declinedBy: bigint('DECLINED_BY', { mode: 'number' }).references(
+      () => user.id,
+      { onDelete: 'set null', onUpdate: 'restrict' },
+    ),
+    declinedAt: datetime('DECLINED_AT', { mode: 'string' }),
     // Who assigned the employee: gets their answer
     assignedBy: bigint('ASSIGNED_BY', { mode: 'number' }).references(
       () => user.id,
@@ -433,11 +464,15 @@ export const assignment = mysqlTable(
     // What the one doing it gets for it (a subcontractor's fee), and when
     // that was paid to them
     fee: decimal('FEE', { precision: 10, scale: 2, mode: 'number' }),
+    // Their mileage allowance, apart from the fee; paid together with it
+    travelFee: decimal('TRAVEL_FEE', {
+      precision: 10,
+      scale: 2,
+      mode: 'number',
+    }),
     feePaidAt: datetime('FEE_PAID_AT', { mode: 'string' }),
-    // The delivery agreed with the client: the last day, and how many photos
-    // or videos
+    // The delivery agreed with the client: the last day
     deliveryDue: date('DELIVERY_DUE', { mode: 'string' }),
-    deliverables: smallint('DELIVERABLES'),
     createdAt: timestamp('CREATED_AT', { mode: 'string' })
       .defaultNow()
       .notNull(),

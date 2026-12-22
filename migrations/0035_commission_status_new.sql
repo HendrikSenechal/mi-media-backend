@@ -1,0 +1,1 @@
+ALTER TABLE `commission` MODIFY COLUMN `STATUS` varchar(10) NOT NULL DEFAULT 'new';

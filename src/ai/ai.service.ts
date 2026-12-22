@@ -53,6 +53,33 @@ const MAX_OUTPUT_TOKENS = 1024;
 // minutes; better to move on to the next model
 const TIMEOUT_MS = 10_000;
 
+// Reading screenshots into a commission: a longer answer (JSON) and more
+// time, since there's a lot to read
+const READ_OPTIONS: CallOptions = {
+  maxOutputTokens: 4096,
+  timeoutMs: 30_000,
+  raw: true,
+};
+
+// After the alt text models, for reading screenshots: lighter Flash models,
+// less often too busy on the free tier
+const READ_FALLBACK_MODELS = [
+  'gemini-flash-latest',
+  'gemini-flash-lite-latest',
+];
+
+// How long an answer may be and take; `raw`: the answer as it is, not
+// cleaned up to one line (an alt text)
+interface CallOptions {
+  maxOutputTokens: number;
+  timeoutMs: number;
+  raw?: boolean;
+}
+const ALT_OPTIONS: CallOptions = {
+  maxOutputTokens: MAX_OUTPUT_TOKENS,
+  timeoutMs: TIMEOUT_MS,
+};
+
 // A model with the settings it gets on every call
 interface Model {
   name: string;
@@ -77,6 +104,8 @@ export class AiService {
   private readonly config: AiConfig;
   private readonly writers: Model[];
   private readonly translator: Model | null;
+  // The screenshot readers: the alt text models, then the fallbacks
+  private readonly readers: Model[];
   // How each model did on its last real request, for the status page
   private readonly lastUse = new Map<string, LastUseDto>();
 
@@ -100,6 +129,18 @@ export class AiService {
             google: { thinkingConfig: { thinkingLevel: 'low' } },
           },
         }))
+      : [];
+
+    this.readers = google
+      ? [...new Set([...config.visionModels, ...READ_FALLBACK_MODELS])].map(
+          (name) => ({
+            name,
+            model: google(name),
+            providerOptions: {
+              google: { thinkingConfig: { thinkingLevel: 'low' } },
+            },
+          }),
+        )
       : [];
 
     this.translator = config.groqApiKey
@@ -183,6 +224,36 @@ export class AiService {
     return this.firstAnswer(
       translatePrompt(dto.language, await this.getStyle(dto.language)),
       models.map((model) => [model, messages]),
+    );
+  }
+
+  /**
+   * Images (screenshots of a chat or an email, as JPEG) read by the vision
+   * models, in order; the first answer, as it is. For reading a commission
+   * out of a conversation.
+   */
+  async readImages(
+    system: string,
+    prompt: string,
+    images: Buffer[],
+  ): Promise<string> {
+    if (!this.readers.length) {
+      throw new ServiceUnavailableException(
+        'Reading screenshots needs GEMINI_API_KEY',
+      );
+    }
+    const content = [
+      { type: 'text' as const, text: prompt },
+      ...images.map((image) => ({
+        type: 'image' as const,
+        image,
+        mediaType: 'image/jpeg',
+      })),
+    ];
+    return this.firstAnswer(
+      system,
+      this.readers.map((reader) => [reader, [{ role: 'user', content }]]),
+      READ_OPTIONS,
     );
   }
 
@@ -325,12 +396,13 @@ export class AiService {
   private async firstAnswer(
     system: string,
     attempts: [Model, ModelMessage[]][],
+    options: CallOptions = ALT_OPTIONS,
   ): Promise<string> {
     let limited = false;
 
     for (const [model, messages] of attempts) {
       try {
-        const text = await this.complete(model, system, messages);
+        const text = await this.complete(model, system, messages, options);
         this.logger.log(`Answered by ${model.name}`);
         this.lastUse.set(model.name, {
           status: 'ok',
@@ -362,20 +434,21 @@ export class AiService {
     { name, model, temperature, providerOptions }: Model,
     system: string,
     messages: ModelMessage[],
+    { maxOutputTokens, timeoutMs, raw }: CallOptions,
   ): Promise<string> {
     const { text } = await generateText({
       model,
       system,
       messages,
-      maxOutputTokens: MAX_OUTPUT_TOKENS,
+      maxOutputTokens,
       temperature,
       providerOptions,
       // The next model is the retry
       maxRetries: 0,
-      abortSignal: AbortSignal.timeout(TIMEOUT_MS),
+      abortSignal: AbortSignal.timeout(timeoutMs),
     });
 
-    const clean = cleanUp(text);
+    const clean = raw ? text.trim() : cleanUp(text);
     if (!clean) throw new Error(`${name} gave an empty answer`);
     return clean;
   }

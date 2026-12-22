@@ -47,7 +47,24 @@ export class LocationService {
     return toLocationResponse(row);
   }
 
+  /** A new location; one from a Google place that's saved already gives that one (active again). */
   async create(dto: CreateLocationDto): Promise<LocationResponseDto> {
+    const placeId = text(dto.googlePlaceId);
+    if (placeId) {
+      const [saved] = await this.db
+        .select({ id: location.id, isActive: location.isActive })
+        .from(location)
+        .where(eq(location.googlePlaceId, placeId));
+      if (saved) {
+        if (!saved.isActive) {
+          await this.db
+            .update(location)
+            .set({ isActive: 1 })
+            .where(eq(location.id, saved.id));
+        }
+        return this.getById(saved.id);
+      }
+    }
     const [{ id }] = await this.db
       .insert(location)
       .values({ ...values(dto), name: dto.name.trim() })
@@ -77,6 +94,7 @@ function values(dto: UpdateLocationDto): Partial<typeof location.$inferInsert> {
     'houseNumber',
     'postalCode',
     'city',
+    'googlePlaceId',
     'notes',
   ] as const) {
     if (dto[key] !== undefined) changes[key] = text(dto[key]);
@@ -99,6 +117,7 @@ export function toLocationResponse(row: LocationRow): LocationResponseDto {
     country: row.country,
     latitude: row.latitude === null ? null : Number(row.latitude),
     longitude: row.longitude === null ? null : Number(row.longitude),
+    googlePlaceId: row.googlePlaceId,
     notes: row.notes,
     isActive: Boolean(row.isActive),
   };

@@ -221,7 +221,7 @@ export class ContextAgents {
     const failures: string[] = [];
     for (const agent of agents) {
       try {
-        const { text, finishReason } = await generateText({
+        const result = await generateText({
           model: agent.model,
           prompt,
           tools: agent.tools,
@@ -231,9 +231,12 @@ export class ContextAgents {
           maxRetries: 0,
           abortSignal: AbortSignal.timeout(timeout),
         });
-        if (usable(text)) return { text, model: agent.name };
+        // gpt-oss with browser search at times ends with an empty answer and
+        // leaves the list in its reasoning: take it from there
+        const text = [result.text, result.reasoningText ?? ''].find(usable);
+        if (text) return { text, model: agent.name };
         failures.push(
-          `${agent.name}: no usable answer (${finishReason}: "${text.replace(/\s+/g, ' ').slice(0, 120)}")`,
+          `${agent.name}: ${result.text.trim() ? `no list in its answer ("${result.text.replace(/\s+/g, ' ').slice(0, 80)}")` : 'empty answer'}`,
         );
       } catch (error) {
         failures.push(`${agent.name}: ${describe(error)}`);
@@ -302,9 +305,26 @@ function toCandidate(raw: Record<string, unknown>): ContextCandidate | null {
   };
 }
 
-const describe = (error: unknown) =>
-  APICallError.isInstance(error)
-    ? `${error.statusCode} ${error.message.slice(0, 200)}`
-    : error instanceof Error
-      ? error.message.slice(0, 200)
-      : String(error);
+// A failure in a few words: the provider's own message is long
+const describe = (error: unknown): string => {
+  if (APICallError.isInstance(error)) {
+    const { statusCode, message } = error;
+    if (statusCode === 429) {
+      return /per day|TPD|quota/i.test(message)
+        ? '429 daily limit or quota reached'
+        : '429 too many requests';
+    }
+    if (statusCode && [502, 503, 504, 524].includes(statusCode)) {
+      return `${statusCode} the provider timed out or is busy`;
+    }
+    return `${statusCode ?? ''} ${message.slice(0, 160)}`.trim();
+  }
+  if (error instanceof Error) {
+    if (error.name === 'TimeoutError' || error.name === 'AbortError')
+      return 'no answer in time';
+    // A retry wrapper hides the real error
+    const cause = (error as { lastError?: unknown }).lastError;
+    return cause ? describe(cause) : error.message.slice(0, 160);
+  }
+  return String(error);
+};

@@ -4,7 +4,6 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
-  IsBoolean,
   IsIn,
   IsInt,
   IsNumber,
@@ -27,6 +26,7 @@ import {
 import { LocationResponseDto } from '../location/location.dto';
 
 export const COMMISSION_STATUSES: CommissionStatus[] = [
+  'new',
   'offer',
   'declined',
   'confirmed',
@@ -133,6 +133,19 @@ export class AssignmentInputDto {
   @ApiProperty({
     required: false,
     nullable: true,
+    example: 35.2,
+    description:
+      'Their mileage allowance, apart from the fee (administrators and managers only)',
+  })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(99999999)
+  travelFee?: number | null;
+
+  @ApiProperty({
+    required: false,
+    nullable: true,
     example: '2027-07-05',
     description:
       'When the fee was paid to them (administrators and managers only)',
@@ -150,18 +163,6 @@ export class AssignmentInputDto {
   @IsOptional()
   @Matches(DATE, { message: 'deliveryDue must look like 2027-07-10' })
   deliveryDue?: string | null;
-
-  @ApiProperty({
-    required: false,
-    nullable: true,
-    example: 150,
-    description: 'How many photos or videos were agreed on',
-  })
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(32767)
-  deliverables?: number | null;
 
   @ApiProperty({ type: [PeriodInputDto] })
   @IsArray()
@@ -320,6 +321,21 @@ export class AssignmentConflictDto {
   endAt: string;
 }
 
+/** Who said they aren't available for a job, and when. */
+export class DeclinedDto {
+  @ApiProperty()
+  id: number;
+
+  @ApiProperty()
+  name: string;
+
+  @ApiProperty()
+  lastname: string;
+
+  @ApiProperty({ example: '2027-06-01T10:15' })
+  at: string;
+}
+
 export class AssignmentResponseDto {
   @ApiProperty()
   id: number;
@@ -361,14 +377,18 @@ export class AssignmentResponseDto {
   })
   fee: number | null;
 
+  @ApiProperty({
+    nullable: true,
+    type: Number,
+    description: 'Their mileage allowance, apart from the fee',
+  })
+  travelFee: number | null;
+
   @ApiProperty({ nullable: true, type: String, example: '2027-07-05' })
   feePaidAt: string | null;
 
   @ApiProperty({ nullable: true, type: String, example: '2027-07-10' })
   deliveryDue: string | null;
-
-  @ApiProperty({ nullable: true, type: Number, example: 150 })
-  deliverables: number | null;
 
   @ApiProperty({
     enum: ['pending', 'accepted'],
@@ -377,6 +397,22 @@ export class AssignmentResponseDto {
       "The employee's answer: pending until they confirm they're available; none without an employee",
   })
   response: AssignmentResponse | null;
+
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: '2027-06-01T10:15',
+    description: 'When the employee confirmed (local time)',
+  })
+  respondedAt: string | null;
+
+  @ApiProperty({
+    nullable: true,
+    type: DeclinedDto,
+    description:
+      "The last one who said they aren't available, while nobody else is on it yet",
+  })
+  declined: DeclinedDto | null;
 
   @ApiProperty({ type: [PeriodResponseDto] })
   periods: PeriodResponseDto[];
@@ -536,6 +572,20 @@ export class EmployeeOptionDto {
 
   @ApiProperty({
     nullable: true,
+    type: String,
+    example: '#039be5',
+    description: 'Their chosen calendar colour; empty: given automatically',
+  })
+  calendarColour: string | null;
+
+  @ApiProperty({
+    example: false,
+    description: 'Works without pay: their jobs carry no fee',
+  })
+  unpaid: boolean;
+
+  @ApiProperty({
+    nullable: true,
     type: EmployeeTravelDto,
     description:
       'Their address and rates: only for administrators and managers, null for editors',
@@ -659,6 +709,14 @@ export class CalendarItemDto {
     description: 'Who does it: the calendar colours and sorts by them',
   })
   employeeId: number | null;
+
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: '#039be5',
+    description: 'Their chosen calendar colour; empty: given automatically',
+  })
+  employeeColour: string | null;
 
   @ApiProperty({ example: '2027-06-12T14:00', description: 'Local time' })
   startAt: string;
@@ -793,6 +851,13 @@ export class MyAssignmentDto {
 
   @ApiProperty({
     nullable: true,
+    type: Number,
+    description: 'Your mileage allowance, apart from the fee',
+  })
+  travelFee: number | null;
+
+  @ApiProperty({
+    nullable: true,
     type: String,
     example: '2027-07-05',
     description: 'When your fee was paid',
@@ -801,9 +866,6 @@ export class MyAssignmentDto {
 
   @ApiProperty({ nullable: true, type: String, example: '2027-07-10' })
   deliveryDue: string | null;
-
-  @ApiProperty({ nullable: true, type: Number, example: 150 })
-  deliverables: number | null;
 }
 
 export class MyAssignmentListDto {
@@ -829,8 +891,14 @@ export class OwedJobDto {
   @ApiProperty({ enum: ASSIGNMENT_STATUSES })
   status: AssignmentStatus;
 
-  @ApiProperty({ example: 250 })
+  @ApiProperty({ example: 250, description: 'The fee (0 when none)' })
   fee: number;
+
+  @ApiProperty({
+    example: 35.2,
+    description: 'The mileage allowance (0 when none)',
+  })
+  travelFee: number;
 
   @ApiProperty({
     nullable: true,
@@ -946,9 +1014,6 @@ export class DeliveryDto {
 
   @ApiProperty({ example: '2027-07-10' })
   deliveryDue: string;
-
-  @ApiProperty({ nullable: true, type: Number, example: 150 })
-  deliverables: number | null;
 
   @ApiProperty({
     example: -2,

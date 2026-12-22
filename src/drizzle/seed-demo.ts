@@ -10,7 +10,7 @@
 // The people and companies are made up; the addresses are real streets.
 import 'reflect-metadata';
 import * as argon2 from 'argon2';
-import { eq, inArray, like, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, like, notInArray, or } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/mysql2';
 import * as mysql from 'mysql2/promise';
 import {
@@ -59,8 +59,8 @@ const inDays = (days: number, time: string) => {
   return `${date.toISOString().slice(0, 10)}T${time}`;
 };
 
-// The team besides you: every role, so assigning jobs and who may do what
-// can be tried out. All sign in with DEMO_PASSWORD (SEED_DEMO_PASSWORD in
+// The team besides you: a manager, an employee and a client, so assigning
+// jobs and who may do what can be tried out. All sign in with DEMO_PASSWORD (SEED_DEMO_PASSWORD in
 // the env file overrides it). `types`: the kinds of work an employee does;
 // staffed demo jobs go round the ones who do that kind.
 const DEMO_PASSWORD = process.env.SEED_DEMO_PASSWORD || 'Demo-Snap-2026!';
@@ -71,11 +71,12 @@ type TeamSeed = {
   role: Role;
   active?: boolean;
   types?: ('photo' | 'video' | 'clips')[];
+  // Their colour in the calendars, a hex code (none: one given automatically)
+  colour?: string;
 };
 
 // Where the ones who do jobs leave from, and what they get per hour and per
-// kilometre: for the route on a commission and the suggested fee. Noor has
-// no address yet, to show a job without a route.
+// kilometre: for the route on a commission and the suggested fee
 const HOMES: Record<
   string,
   [
@@ -86,62 +87,42 @@ const HOMES: Record<
     km: number,
   ]
 > = {
-  Charlotte: ['Markt 1, 9800 Deinze', 50.984, 3.527, 50, 0.44],
-  Lars: ['Vlaanderenstraat 12, 9000 Gent', 51.0517, 3.729, 40, 0.44],
-  Jens: ['Nederkouter 30, 9000 Gent', 51.049, 3.7225, 38, 0.44],
-  Fien: [
+  Mirco: [
     'Kortrijksesteenweg 300, 9830 Sint-Martens-Latem',
     51.017,
     3.64,
-    42,
+    50,
     0.44,
   ],
-  Robbe: ['Stationsstraat 20, 9300 Aalst', 50.942, 4.0393, 45, 0.44],
-  Mila: ['Brugsesteenweg 50, 9940 Evergem', 51.11, 3.702, 35, 0.44],
+  Arjen: ['Vlaanderenstraat 12, 9000 Gent', 51.0517, 3.729, 40, 0.44],
+  Julie: ['Coupure Links 120, 9000 Gent', 51.0489, 3.7134, 40, 0.44],
+  // You, when your own account has no address yet
+  me: ['Sint-Pietersnieuwstraat 33, 9000 Gent', 51.0447, 3.7266, 45, 0.44],
 };
 
 const TEAM: TeamSeed[] = [
   {
-    name: 'Charlotte',
-    lastname: 'Peeters',
+    name: 'Mirco',
+    lastname: 'Buyls',
     role: Role.MANAGER,
-    types: ['photo'],
-  },
-  { name: 'Thomas', lastname: 'Verstraete', role: Role.MANAGER },
-  { name: 'Elise', lastname: 'Vermeersch', role: Role.EDITOR },
-  { name: 'Arne', lastname: 'De Smet', role: Role.EDITOR, types: ['clips'] },
-  { name: 'Lars', lastname: 'Willems', role: Role.EMPLOYEE, types: ['photo'] },
-  {
-    name: 'Noor',
-    lastname: 'Claes',
-    role: Role.EMPLOYEE,
-    types: ['video', 'clips'],
-  },
-  { name: 'Jens', lastname: 'Maes', role: Role.EMPLOYEE, types: ['photo'] },
-  { name: 'Fien', lastname: 'Goossens', role: Role.EMPLOYEE, types: ['video'] },
-  {
-    name: 'Robbe',
-    lastname: 'Dewulf',
-    role: Role.EMPLOYEE,
+    colour: '#0b8043',
     types: ['photo', 'video'],
   },
   {
-    name: 'Mila',
-    lastname: 'Van Damme',
+    name: 'Arjen',
+    lastname: 'Deforche',
     role: Role.EMPLOYEE,
-    types: ['clips', 'photo'],
+    colour: '#039be5',
+    types: ['photo', 'video', 'clips'],
   },
-  // Left: can't sign in, isn't offered for jobs
   {
-    name: 'Kobe',
-    lastname: 'Lemaire',
+    name: 'Julie',
+    lastname: 'Pierens',
     role: Role.EMPLOYEE,
-    active: false,
+    colour: '#d81b60',
     types: ['photo'],
   },
-  { name: 'Pieter', lastname: 'Hendrickx', role: Role.CLIENT },
-  { name: 'Sofie', lastname: 'Janssens', role: Role.CLIENT },
-  { name: 'Ruben', lastname: 'Vermeulen', role: Role.CLIENT },
+  { name: 'Maarten', lastname: 'Boucquez', role: Role.CLIENT },
 ];
 
 // "Van Damme" -> "vandamme": charlotte.peeters@example.com
@@ -588,13 +569,15 @@ type AssignmentSeed = {
   status: AssignmentStatus;
   // Done by the next one in line for this kind of work, or nobody yet
   staffed?: boolean;
-  // Or by this team member (first name), e.g. for a double booking
+  // Or by this team member (first name), e.g. for a double booking; 'me'
+  // for you (the administrator)
   employee?: string;
   amount?: number;
   // What they get for it, and its delivery: `days` from now
   fee?: number;
+  // Mileage allowance, apart from the fee
+  travelFee?: number;
   deliveryDue?: number;
-  deliverables?: number;
   periods: PeriodSeed[];
 };
 type CommissionSeed = {
@@ -622,6 +605,8 @@ const COMMISSIONS: CommissionSeed[] = [
       {
         type: 'photo',
         title: 'Foto’s congres',
+        description:
+          'Sprekers op het podium, de zalen en de netwerkmomenten tijdens de pauzes, op beide dagen. Sponsorstanden en het logo op de achterwand mee in beeld. Selectie van 150 foto’s per dag, binnen 48 uur.',
         status: 'planned',
         staffed: true,
         amount: 1950,
@@ -639,7 +624,8 @@ const COMMISSIONS: CommissionSeed[] = [
       {
         type: 'video',
         title: 'Aftermovie',
-        description: 'Twee minuten, met interviews van drie sprekers.',
+        description:
+          'Aftermovie van twee minuten met sfeer, publiek en korte interviews met drie sprekers (afgesproken via de organisatie). Ook een verticale versie van 30 seconden voor sociale media.',
         status: 'planned',
         amount: 900,
         periods: [{ start: [55, '08:30'], end: [55, '17:30'] }],
@@ -659,6 +645,8 @@ const COMMISSIONS: CommissionSeed[] = [
       {
         type: 'photo',
         title: 'Verlovingsshoot',
+        description:
+          'Ontspannen shoot van een uur in de kasteeltuin, tijdens het gouden uur. Outfits en een paar plekken overlopen we vooraf met het koppel. Een twintigtal bewerkte foto’s.',
         status: 'planned',
         staffed: true,
         amount: 450,
@@ -672,6 +660,8 @@ const COMMISSIONS: CommissionSeed[] = [
       {
         type: 'photo',
         title: 'Trouwdag',
+        description:
+          'Van de voorbereiding bij de bruid tot de openingsdans: ceremonie, groepsfoto’s, receptie en diner. De groepslijst krijgen we een week vooraf. Volledige reportage binnen vier weken.',
         status: 'planned',
         staffed: true,
         amount: 2200,
@@ -689,7 +679,8 @@ const COMMISSIONS: CommissionSeed[] = [
       {
         type: 'clips',
         title: 'Clips voor sociale media',
-        description: 'Drie korte verticale clips van de trouwdag.',
+        description:
+          'Drie korte verticale clips (15 tot 30 seconden) van de trouwdag voor Instagram en TikTok: de ceremonie, de receptie en het feest. Muziek kiezen we samen met het koppel.',
         status: 'planned',
         amount: 550,
         periods: [{ start: [240, '13:00'], end: [240, '19:00'] }],
@@ -708,6 +699,8 @@ const COMMISSIONS: CommissionSeed[] = [
       {
         type: 'photo',
         title: 'Clubnacht oktober',
+        description:
+          'Sfeer op de dansvloer, de dj’s en het publiek, van de deuren open tot de piek van de avond. Selectie van 40 foto’s, de dag erna geleverd voor de socials van de club.',
         status: 'delivered',
         staffed: true,
         amount: 350,
@@ -716,6 +709,8 @@ const COMMISSIONS: CommissionSeed[] = [
       {
         type: 'photo',
         title: 'Clubnacht november',
+        description:
+          'Clubnacht van november: zelfde aanpak als oktober, met extra aandacht voor de nieuwe lichtshow. Selectie van 40 foto’s de dag erna.',
         status: 'planned',
         staffed: true,
         amount: 350,
@@ -724,7 +719,8 @@ const COMMISSIONS: CommissionSeed[] = [
       {
         type: 'video',
         title: 'Clubnacht met internationale dj',
-        description: 'Langere set: aftermovie erbij.',
+        description:
+          'Langere set met een internationale dj: foto’s van de set en het publiek, plus een aftermovie van een minuut. Toegang tot de dj-booth afgesproken met de promotor.',
         status: 'planned',
         amount: 550,
         periods: [{ start: [37, '22:00'], end: [38, '04:00'] }],
@@ -743,6 +739,8 @@ const COMMISSIONS: CommissionSeed[] = [
       {
         type: 'photo',
         title: 'Productlancering',
+        description:
+          'Onthulling van het nieuwe product: de presentatie, de demo’s aan de stands en de gasten. Foto’s ook bruikbaar voor het persbericht, dus een paar strakke productbeelden in de zaal.',
         status: 'planned',
         amount: 1450,
         periods: [{ start: [70, '14:00'], end: [70, '22:00'] }],
@@ -752,7 +750,7 @@ const COMMISSIONS: CommissionSeed[] = [
 ];
 
 // Around this month, for the calendar: one of each kind of commission, over
-// a few photographers. Robbe is booked twice on day 4 (a double booking)
+// a few photographers. Arjen is booked twice on day 4 (a double booking)
 // and the De Kaai party is late with its delivery.
 COMMISSIONS.push(
   {
@@ -764,12 +762,13 @@ COMMISSIONS.push(
       {
         type: 'photo',
         title: 'Foto’s personeelsfeest',
+        description:
+          'Personeelsfeest in de brouwzaal: aankomst, toespraak van de zaakvoerder, diner en feest. Spontane beelden en groepjes collega’s, geen poses. Online galerij voor het personeel.',
         status: 'edited',
-        employee: 'Lars',
+        employee: 'Arjen',
         amount: 640,
         fee: 220,
         deliveryDue: -1,
-        deliverables: 120,
         periods: [{ start: [-4, '19:00'], end: [-3, '01:00'] }],
       },
     ],
@@ -783,22 +782,24 @@ COMMISSIONS.push(
       {
         type: 'photo',
         title: 'Sfeerbeelden kerstmarkt',
+        description:
+          'Sfeerbeelden van de kerstmarkt: kraampjes, verlichting, bezoekers en details. Liefst bij valavond voor de lichtjes. Selectie voor de website en de nieuwsbrief.',
         status: 'planned',
-        employee: 'Robbe',
+        employee: 'Arjen',
         amount: 560,
         fee: 180,
         deliveryDue: 7,
-        deliverables: 80,
         periods: [{ start: [4, '16:00'], end: [4, '22:00'] }],
       },
       {
         type: 'clips',
         title: 'Reels voor sociale media',
+        description:
+          'Vier korte verticale reels van de kerstmarkt voor Instagram, met de kraampjes en de sfeer bij valavond. Ondertitels en het logo van Studio Noord erop.',
         status: 'planned',
-        employee: 'Mila',
+        employee: 'Arjen',
         amount: 480,
         fee: 140,
-        deliverables: 4,
         periods: [{ start: [4, '17:00'], end: [4, '20:00'] }],
       },
     ],
@@ -812,12 +813,13 @@ COMMISSIONS.push(
       {
         type: 'photo',
         title: 'Trouwdag',
+        description:
+          'Volledige trouwdag in Hotel Arkadia: voorbereiding, ceremonie in de tuin, groepsfoto’s, diner en feest tot na de openingsdans. Groepslijst en timing volgen van de weddingplanner.',
         status: 'planned',
-        employee: 'Charlotte',
+        employee: 'Mirco',
         amount: 1100,
         fee: 450,
         deliveryDue: 34,
-        deliverables: 500,
         periods: [{ start: [6, '11:00'], end: [6, '23:30'] }],
       },
     ],
@@ -832,8 +834,10 @@ COMMISSIONS.push(
       {
         type: 'photo',
         title: 'Aftellen en dansvloer',
+        description:
+          'Oudejaarsnacht in Club Volta: het aftellen, de confetti om middernacht en de dansvloer erna. Snelle selectie van 30 foto’s op nieuwjaarsdag voor de socials.',
         status: 'planned',
-        employee: 'Lars',
+        employee: 'Arjen',
         amount: 720,
         fee: 260,
         periods: [{ start: [13, '22:00'], end: [14, '04:00'] }],
@@ -849,11 +853,333 @@ COMMISSIONS.push(
       {
         type: 'photo',
         title: 'Portretten directie',
+        description:
+          'Portretten van de vier directieleden voor de website en het jaarverslag: in hun kantoor en tegen een neutrale achtergrond. Kleding en achtergrond vooraf afgestemd.',
         status: 'planned',
-        employee: 'Robbe',
+        employee: 'Arjen',
         amount: 500,
         fee: 150,
         periods: [{ start: [4, '14:00'], end: [4, '18:00'] }],
+      },
+    ],
+  },
+);
+
+// Commissions in every state the calendar shows apart: new (no offer sent
+// yet), an offer that was declined, and one that was cancelled
+COMMISSIONS.push(
+  {
+    client: 'claes',
+    title: 'Babyborrel familie Claes',
+    description: 'Testdata. Nog geen offerte verstuurd.',
+    category: 'event',
+    status: 'new',
+    assignments: [
+      {
+        type: 'photo',
+        title: 'Sfeerbeelden babyborrel',
+        description:
+          'Sfeerbeelden van de babyborrel thuis: de baby, de familie, de versiering en de cadeautjes. Rustig en zonder flits. Online galerij voor de familie.',
+        status: 'planned',
+        amount: 380,
+        periods: [{ start: [9, '14:00'], end: [9, '18:00'] }],
+      },
+    ],
+  },
+  {
+    client: 'techwave',
+    title: 'Teamfoto’s Techwave',
+    description: 'Testdata. Nog geen offerte verstuurd.',
+    category: 'corporate',
+    status: 'new',
+    assignments: [
+      {
+        type: 'photo',
+        title: 'Teamfoto’s op kantoor',
+        description:
+          'Teamfoto’s op kantoor: één groepsfoto van het hele team en per afdeling, plus losse portretten in dezelfde stijl. Iedereen in de huisstijlkleuren.',
+        status: 'planned',
+        employee: 'Arjen',
+        amount: 650,
+        fee: 220,
+        periods: [{ start: [11, '09:30'], end: [11, '12:30'] }],
+      },
+    ],
+  },
+  {
+    client: 'maes',
+    title: 'Verjaardagsfeest Maes',
+    description: 'Testdata. De klant koos een andere fotograaf.',
+    category: 'event',
+    status: 'declined',
+    assignments: [
+      {
+        type: 'photo',
+        title: 'Feestavond',
+        description:
+          'Feestavond voor de vijftigste verjaardag: aankomst van de gasten, de speeches, de taart en het feest. Spontane beelden, geen geposeerde reportage.',
+        status: 'planned',
+        amount: 450,
+        periods: [{ start: [5, '19:00'], end: [5, '23:30'] }],
+      },
+    ],
+  },
+  {
+    client: 'kaai',
+    title: 'Nieuwjaarsreceptie Brouwerij De Kaai',
+    description: 'Testdata. Geannuleerd door de klant.',
+    category: 'corporate',
+    status: 'cancelled',
+    assignments: [
+      {
+        type: 'photo',
+        title: 'Receptie',
+        description:
+          'Nieuwjaarsreceptie in de brouwerij: de toespraak, het klinken en de gasten. Selectie voor LinkedIn en de nieuwsbrief, binnen twee dagen.',
+        status: 'cancelled',
+        employee: 'Mirco',
+        amount: 520,
+        fee: 180,
+        periods: [{ start: [8, '18:00'], end: [8, '21:00'] }],
+      },
+    ],
+  },
+);
+
+// Your own work as a photographer: one done, one in production, coming
+// ones (one still an offer), for Mijn opdrachten and the calendars
+COMMISSIONS.push(
+  {
+    client: 'techwave',
+    title: 'Productfoto’s Techwave',
+    description: 'Testdata. Nieuwe lijn hardware voor de webshop.',
+    category: 'corporate',
+    status: 'done',
+    assignments: [
+      {
+        type: 'photo',
+        title: 'Packshots in de studio',
+        description:
+          'Packshots in de studio van de nieuwe hardwarelijn: vrijstaand op wit voor de webshop en een paar sfeerbeelden met attributen. Twaalf producten, telkens vier hoeken.',
+        status: 'delivered',
+        employee: 'me',
+        amount: 690,
+        periods: [{ start: [-24, '09:00'], end: [-24, '15:00'] }],
+      },
+    ],
+  },
+  {
+    client: 'kaai',
+    title: 'Concertavond Brouwerij De Kaai',
+    description: 'Testdata. Live band in de brouwzaal.',
+    category: 'nightlife',
+    status: 'confirmed',
+    assignments: [
+      {
+        type: 'photo',
+        title: 'Concert en publiek',
+        description:
+          'Live band in de brouwzaal: de muzikanten op het podium en het publiek. Weinig licht, dus zonder flits en met lichtsterke lenzen. Selectie van 50 foto’s.',
+        status: 'edited',
+        employee: 'me',
+        amount: 480,
+        deliveryDue: 4,
+        periods: [{ start: [-5, '20:00'], end: [-4, '00:30'] }],
+      },
+    ],
+  },
+  {
+    client: 'leiezicht',
+    location: 'leiezicht',
+    title: 'Nieuwjaarsdrink Leiezicht',
+    description: 'Testdata.',
+    category: 'event',
+    status: 'confirmed',
+    assignments: [
+      {
+        type: 'photo',
+        title: 'Sfeerbeelden receptie',
+        description:
+          'Sfeerbeelden van de nieuwjaarsdrink: de gasten, de toespraak en de details van de receptie. Selectie voor de website en de nieuwsbrief.',
+        status: 'planned',
+        employee: 'me',
+        amount: 520,
+        deliveryDue: 22,
+        periods: [{ start: [18, '17:30'], end: [18, '21:30'] }],
+      },
+      {
+        type: 'clips',
+        title: 'Korte clips voor LinkedIn',
+        description:
+          'Drie korte clips voor LinkedIn: de toespraak van de CEO, de sfeer en een paar korte reacties van gasten. Liggend formaat met ondertitels.',
+        status: 'planned',
+        employee: 'Arjen',
+        amount: 300,
+        fee: 120,
+        periods: [{ start: [18, '17:30'], end: [18, '20:00'] }],
+      },
+    ],
+  },
+  {
+    client: 'techwave',
+    location: 'volta',
+    title: 'Productlancering Techwave',
+    description: 'Testdata. Het hele team op één avond: foto, video en clips.',
+    category: 'event',
+    status: 'confirmed',
+    assignments: [
+      {
+        type: 'photo',
+        title: "Foto's van de presentatie",
+        description:
+          'De presentatie op het podium, de demo’s en de gasten. Ook een paar beelden van het product zelf voor het persbericht.',
+        status: 'planned',
+        employee: 'me',
+        amount: 640,
+        deliveryDue: 7,
+        periods: [{ start: [25, '18:00'], end: [25, '22:00'] }],
+      },
+      {
+        type: 'video',
+        title: 'Aftermovie',
+        description:
+          'Aftermovie van twee minuten van de hele avond: de presentatie, de demo’s en de sfeer, met korte quotes van de sprekers. Ook een versie van 30 seconden.',
+        status: 'planned',
+        employee: 'Mirco',
+        amount: 950,
+        fee: 380,
+        travelFee: 7.3,
+        deliveryDue: 14,
+        periods: [{ start: [25, '17:30'], end: [25, '22:30'] }],
+      },
+      {
+        type: 'clips',
+        title: 'Clips voor sociale media',
+        description:
+          'Vier verticale clips voor Instagram en LinkedIn: de onthulling, een demo, de sfeer en een korte quote van de CEO. Binnen drie dagen.',
+        status: 'planned',
+        employee: 'Arjen',
+        amount: 360,
+        fee: 140,
+        travelFee: 3.43,
+        periods: [{ start: [25, '18:30'], end: [25, '21:00'] }],
+      },
+      {
+        type: 'photo',
+        title: 'Portretten van de sprekers',
+        description:
+          'Portretten van de sprekers voor of na hun sessie, tegen de achterwand met het logo. Elk een paar varianten voor de website en de nieuwsbrief.',
+        status: 'planned',
+        employee: 'Julie',
+        amount: 280,
+        fee: 160,
+        travelFee: 3.61,
+        periods: [{ start: [25, '17:00'], end: [25, '19:00'] }],
+      },
+    ],
+  },
+  // Julie's own work: one delivered, one coming, one still an offer
+  {
+    client: 'noord',
+    title: 'Teamportretten Studio Noord',
+    description: 'Testdata. Nieuwe portretten voor de website en LinkedIn.',
+    category: 'corporate',
+    status: 'done',
+    assignments: [
+      {
+        type: 'photo',
+        title: 'Portretten op kantoor',
+        description:
+          'Nieuwe portretten van het team op kantoor voor de website en LinkedIn: per persoon een paar varianten, in dezelfde stijl en lichtsetting.',
+        status: 'delivered',
+        employee: 'Julie',
+        amount: 420,
+        fee: 240,
+        travelFee: 4.2,
+        periods: [{ start: [-9, '09:30'], end: [-9, '12:30'] }],
+      },
+    ],
+  },
+  {
+    client: 'maes',
+    location: 'stadhuis',
+    title: 'Burgerlijk huwelijk Maes',
+    description: 'Testdata. Ceremonie op het stadhuis en groepsfoto’s.',
+    category: 'wedding',
+    status: 'confirmed',
+    assignments: [
+      {
+        type: 'photo',
+        title: 'Ceremonie en groepsfoto’s',
+        description:
+          'Burgerlijk huwelijk op het stadhuis: de ceremonie, het ja-woord, de handtekeningen en de groepsfoto’s op de trappen erna. Groepslijst vooraf van het koppel.',
+        status: 'planned',
+        employee: 'Julie',
+        amount: 650,
+        fee: 320,
+        deliveryDue: 30,
+        periods: [{ start: [33, '10:30'], end: [33, '13:30'] }],
+      },
+    ],
+  },
+  {
+    client: 'kaai',
+    location: 'leiezicht',
+    title: 'Zomerevent Brouwerij De Kaai',
+    description: 'Testdata. Sfeerbeelden van het zomerfeest.',
+    category: 'event',
+    status: 'offer',
+    assignments: [
+      {
+        type: 'photo',
+        title: 'Sfeerbeelden',
+        description:
+          'Sfeerbeelden van het zomerevent op het terras van de brouwerij: gasten, eten, drank en de band. Selectie voor sociale media en de website.',
+        status: 'planned',
+        employee: 'Julie',
+        amount: 480,
+        fee: 260,
+        periods: [{ start: [45, '16:00'], end: [45, '21:00'] }],
+      },
+    ],
+  },
+  {
+    client: 'arkadia',
+    location: 'laarne',
+    title: 'Huwelijk Sarah & Tom',
+    description: 'Testdata. Ceremonie en feest op het kasteel.',
+    category: 'wedding',
+    status: 'confirmed',
+    assignments: [
+      {
+        type: 'photo',
+        title: 'Trouwdag',
+        description:
+          'Volledige trouwdag op het kasteel: voorbereiding, ceremonie in de kapel, groepsfoto’s in de tuin, diner en feest. Timing en groepslijst volgen nog.',
+        status: 'planned',
+        employee: 'me',
+        amount: 1450,
+        deliveryDue: 60,
+        periods: [{ start: [27, '10:00'], end: [27, '23:59'] }],
+      },
+    ],
+  },
+  {
+    client: 'noord',
+    title: 'Lookbook voorjaar Studio Noord',
+    description: 'Testdata. Offerte verstuurd, nog geen antwoord.',
+    category: 'corporate',
+    status: 'offer',
+    assignments: [
+      {
+        type: 'photo',
+        title: 'Shoot nieuwe collectie',
+        description:
+          'Shoot van de voorjaarscollectie in de studio en buiten: losse looks op een effen achtergrond en een paar sfeerbeelden op locatie. Modellen en styling via Studio Noord.',
+        status: 'planned',
+        employee: 'me',
+        amount: 850,
+        periods: [{ start: [33, '10:00'], end: [33, '16:00'] }],
       },
     ],
   },
@@ -1064,6 +1390,17 @@ async function main() {
   await db.delete(location).where(like(location.notes, `${DEMO_MARK}%`));
   await db.delete(socialPost).where(like(socialPost.notes, `${DEMO_MARK}%`));
 
+  // Demo accounts that aren't in the team any more go (what they did
+  // stays, without their name)
+  await db
+    .delete(user)
+    .where(
+      and(
+        like(user.email, '%@example.com'),
+        notInArray(user.email, TEAM.map(teamEmail)),
+      ),
+    );
+
   // The demo team: made, or reset when it's there from an earlier run
   const password = await argon2.hash(DEMO_PASSWORD, { type: argon2.argon2id });
   const doers: Record<string, number[]> = { photo: [], video: [], clips: [] };
@@ -1076,6 +1413,7 @@ async function main() {
       lastname: person.lastname,
       role: person.role,
       active: person.active === false ? 0 : 1,
+      calendarColour: person.colour ?? null,
       password,
       ...homeOf(person.name),
     };
@@ -1096,6 +1434,14 @@ async function main() {
     if (person.active !== false) {
       for (const type of person.types ?? []) doers[type].push(id);
     }
+  }
+  // You're a photographer too: a place to leave from and rates for the route
+  // and the fee suggestion, unless you set your own already
+  if (admin) {
+    await db
+      .update(user)
+      .set(homeOf('me'))
+      .where(and(eq(user.id, admin.id), isNull(user.address)));
   }
   // You do photos too, so not every job is someone else's
   if (admin) doers.photo.unshift(admin.id);
@@ -1167,7 +1513,9 @@ async function main() {
 
     for (const a of seed.assignments) {
       const employeeId = a.employee
-        ? teamIds[a.employee]
+        ? a.employee === 'me'
+          ? (admin?.id ?? null)
+          : teamIds[a.employee]
         : a.staffed
           ? doerOf(a.type)
           : null;
@@ -1192,11 +1540,11 @@ async function main() {
           assignedBy: employeeId ? (admin?.id ?? null) : null,
           amount: a.amount ?? null,
           fee: a.fee ?? null,
+          travelFee: a.travelFee ?? null,
           deliveryDue:
             a.deliveryDue === undefined
               ? null
               : inDays(a.deliveryDue, '00:00').slice(0, 10),
-          deliverables: a.deliverables ?? null,
         })
         .$returningId();
       await db.insert(assignmentPeriod).values(

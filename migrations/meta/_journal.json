@@ -239,6 +239,55 @@
       "when": 1797687143662,
       "tag": "0033_reference_posts",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "5",
+      "when": 1797781795120,
+      "tag": "0034_location_google_place",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "5",
+      "when": 1797783182868,
+      "tag": "0035_commission_status_new",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "5",
+      "when": 1797791584173,
+      "tag": "0036_user_calendar_colour",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "5",
+      "when": 1797851964942,
+      "tag": "0037_assignment_no_deliverables",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "5",
+      "when": 1797852838746,
+      "tag": "0038_assignment_travel_fee",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "5",
+      "when": 1797872582531,
+      "tag": "0039_user_unpaid",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "5",
+      "when": 1797873600451,
+      "tag": "0040_assignment_declined",
+      "breakpoints": true
     }
   ]
 }

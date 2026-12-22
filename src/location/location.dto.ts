@@ -63,6 +63,18 @@ export class CreateLocationDto {
   @ApiProperty({
     required: false,
     nullable: true,
+    example: 'ChIJN1t_tDeuEmsRUsoyG83frY4',
+    description:
+      'The Google Maps place it was picked from; creating one that is saved already returns that location',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  googlePlaceId?: string | null;
+
+  @ApiProperty({
+    required: false,
+    nullable: true,
     example: 'Parking achter het kasteel',
   })
   @IsOptional()
@@ -105,6 +117,9 @@ export class LocationResponseDto {
 
   @ApiProperty({ nullable: true, type: Number })
   longitude: number | null;
+
+  @ApiProperty({ nullable: true, type: String })
+  googlePlaceId: string | null;
 
   @ApiProperty({ nullable: true, type: String })
   notes: string | null;

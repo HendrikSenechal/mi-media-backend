@@ -1,0 +1,1 @@
+ALTER TABLE `user` ADD `CALENDAR_COLOUR` varchar(20);

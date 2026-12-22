@@ -8,11 +8,14 @@ import {
   IsOptional,
   IsString,
   Max,
+  Matches,
   MaxLength,
   Min,
   MinLength,
 } from 'class-validator';
 import { ColorMode, Role, Theme } from '../common/enums';
+
+import { CALENDAR_COLOUR } from '../drizzle/schema';
 
 export class PublicUserResponseDto {
   @ApiProperty({ example: 1 })
@@ -157,6 +160,21 @@ export class ManagedUserResponseDto extends PublicUserResponseDto {
     description: 'What they get per kilometre travelled (there and back)',
   })
   kmRate: number | null;
+
+  @ApiProperty({
+    example: false,
+    description: 'Works without pay: their jobs carry no fee',
+  })
+  unpaid: boolean;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: '#0b8043',
+    description:
+      'Their colour in the calendars (hex); empty: given automatically',
+  })
+  calendarColour: string | null;
 }
 
 export class UserListResponseDto {
@@ -230,6 +248,27 @@ export class CreateUserRequestDto {
   @Min(0)
   @Max(9999)
   kmRate?: number | null;
+
+  @ApiProperty({
+    required: false,
+    example: false,
+    description: 'Works without pay: their jobs carry no fee',
+  })
+  @IsOptional()
+  @IsBoolean()
+  unpaid?: boolean;
+
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    type: String,
+    example: '#0b8043',
+  })
+  @IsOptional()
+  @Matches(CALENDAR_COLOUR, {
+    message: 'calendarColour must be a hex colour like #0b8043',
+  })
+  calendarColour?: string | null;
 }
 
 export class UpdateManagedUserRequestDto {
@@ -301,6 +340,27 @@ export class UpdateManagedUserRequestDto {
   @Min(0)
   @Max(9999)
   kmRate?: number | null;
+
+  @ApiProperty({
+    required: false,
+    example: false,
+    description: 'Works without pay: their jobs carry no fee',
+  })
+  @IsOptional()
+  @IsBoolean()
+  unpaid?: boolean;
+
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    type: String,
+    example: '#0b8043',
+  })
+  @IsOptional()
+  @Matches(CALENDAR_COLOUR, {
+    message: 'calendarColour must be a hex colour like #0b8043',
+  })
+  calendarColour?: string | null;
 }
 
 export class SetUserPasswordRequestDto {

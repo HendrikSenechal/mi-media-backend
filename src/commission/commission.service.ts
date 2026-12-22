@@ -103,6 +103,7 @@ const INACTIVE_COMMISSION: CommissionStatus[] = ['cancelled', 'declined'];
 const ownPeriod = alias(assignmentPeriod, 'own_period');
 const ownJob = alias(assignment, 'own_job');
 const ownCommission = alias(commission, 'own_commission');
+const decliner = alias(user, 'decliner');
 const otherPeriod = alias(assignmentPeriod, 'other_period');
 const otherJob = alias(assignment, 'other_job');
 const otherCommission = alias(commission, 'other_commission');
@@ -197,6 +198,8 @@ export interface CommissionFilter {
   search?: string;
   status?: CommissionStatus;
   clientId?: number;
+  // Only those with a job for one of these people
+  employeeIds?: number[];
   // A day (2026-11-03): the commissions that take place nearest to it first
   near?: string;
   // The fiscal year they're booked in; those without days count for this
@@ -225,6 +228,17 @@ export class CommissionService {
     if (filter.status) conditions.push(eq(commission.status, filter.status));
     if (filter.clientId !== undefined) {
       conditions.push(eq(commission.clientId, filter.clientId));
+    }
+    if (filter.employeeIds?.length) {
+      conditions.push(
+        inArray(
+          commission.id,
+          this.db
+            .select({ id: assignment.commissionId })
+            .from(assignment)
+            .where(inArray(assignment.employeeId, filter.employeeIds)),
+        ),
+      );
     }
     const term = filter.search?.trim();
     if (term) {
@@ -342,6 +356,7 @@ export class CommissionService {
         employeeId: assignment.employeeId,
         employeeName: user.name,
         employeeLastname: user.lastname,
+        employeeColour: user.calendarColour,
         commissionId: commission.id,
         commissionTitle: commission.title,
         category: commission.category,
@@ -374,6 +389,7 @@ export class CommissionService {
         ? [row.employeeName, row.employeeLastname].filter(Boolean).join(' ')
         : null,
       employeeId: row.employeeId,
+      employeeColour: row.employeeColour,
       startAt: fromDb(String(row.startAt)),
       endAt: fromDb(String(row.endAt)),
     }));
@@ -846,6 +862,8 @@ export class CommissionService {
     // Its fee changes only by who may assign (sent back unchanged is fine)
     const feeChanged =
       (dto.fee !== undefined && (dto.fee ?? null) !== found.fee) ||
+      (dto.travelFee !== undefined &&
+        (dto.travelFee ?? null) !== found.travelFee) ||
       (dto.feePaidAt !== undefined &&
         (dto.feePaidAt || null) !== found.feePaidAt);
     if (reassigned || feeChanged) assertCanAssign(actor);
@@ -856,6 +874,7 @@ export class CommissionService {
     );
     assertTerms({
       fee: dto.fee !== undefined ? dto.fee : found.fee,
+      travelFee: dto.travelFee !== undefined ? dto.travelFee : found.travelFee,
       feePaidAt: dto.feePaidAt !== undefined ? dto.feePaidAt : found.feePaidAt,
       deliveryDue:
         dto.deliveryDue !== undefined ? dto.deliveryDue : found.deliveryDue,
@@ -901,6 +920,7 @@ export class CommissionService {
           .where(eq(assignmentPeriod.assignmentId, id));
         await insertPeriods(tx, id, dto.periods);
       }
+      await dropFeeIfUnpaid(tx, id);
       await syncDone(tx, found.commissionId);
     });
     if (reassigned) {
@@ -988,6 +1008,8 @@ export class CommissionService {
               response: null,
               respondedAt: null,
               assignedBy: null,
+              declinedBy: userId,
+              declinedAt: localNow(),
             },
       )
       .where(eq(assignment.id, id));
@@ -1141,9 +1163,9 @@ export class CommissionService {
         },
         location: row.location ? toLocationResponse(row.location) : null,
         fee: a.fee === null ? null : Number(a.fee),
+        travelFee: a.travelFee === null ? null : Number(a.travelFee),
         feePaidAt: a.feePaidAt ? a.feePaidAt.slice(0, 10) : null,
         deliveryDue: a.deliveryDue,
-        deliverables: a.deliverables,
       };
     });
   }
@@ -1176,13 +1198,24 @@ export class CommissionService {
         longitude: user.longitude,
         hourlyRate: user.hourlyRate,
         kmRate: user.kmRate,
+        unpaid: user.unpaid,
+        calendarColour: user.calendarColour,
       })
       .from(user)
       .where(and(eq(user.active, 1), inArray(user.role, EMPLOYEE_ROLES)))
       .orderBy(asc(user.name), asc(user.lastname));
     return rows.map(
-      ({ address, latitude, longitude, hourlyRate, kmRate, ...rest }) => ({
+      ({
+        address,
+        latitude,
+        longitude,
+        hourlyRate,
+        kmRate,
+        unpaid,
+        ...rest
+      }) => ({
         ...rest,
+        unpaid: Boolean(unpaid),
         travel: by.canAssign
           ? { address, latitude, longitude, hourlyRate, kmRate }
           : null,
@@ -1209,9 +1242,12 @@ export class CommissionService {
         assignment,
         employeeName: user.name,
         employeeLastname: user.lastname,
+        declinerName: decliner.name,
+        declinerLastname: decliner.lastname,
       })
       .from(assignment)
       .leftJoin(user, eq(user.id, assignment.employeeId))
+      .leftJoin(decliner, eq(decliner.id, assignment.declinedBy))
       .where(inArray(assignment.commissionId, commissionIds))
       .orderBy(asc(assignment.id));
     if (!rows.length) return [];
@@ -1260,10 +1296,20 @@ export class CommissionService {
           : null,
       amount: a.amount === null ? null : Number(a.amount),
       fee: a.fee === null ? null : Number(a.fee),
+      travelFee: a.travelFee === null ? null : Number(a.travelFee),
       feePaidAt: a.feePaidAt ? a.feePaidAt.slice(0, 10) : null,
       deliveryDue: a.deliveryDue,
-      deliverables: a.deliverables,
       response: a.response,
+      respondedAt: a.respondedAt ? fromDb(a.respondedAt) : null,
+      declined:
+        a.declinedBy !== null && a.declinedAt && row.declinerName !== null
+          ? {
+              id: a.declinedBy,
+              name: row.declinerName,
+              lastname: row.declinerLastname ?? '',
+              at: fromDb(a.declinedAt),
+            }
+          : null,
       periods: periods
         .filter((p) => p.assignmentId === a.id)
         .map((p) => ({
@@ -1312,6 +1358,7 @@ export class CommissionService {
         assignmentTitle: assignment.title,
         status: assignment.status,
         fee: assignment.fee,
+        travelFee: assignment.travelFee,
         commissionId: commission.id,
         commissionTitle: commission.title,
         employeeId: user.id,
@@ -1328,9 +1375,9 @@ export class CommissionService {
       )
       .where(
         and(
-          isNotNull(assignment.fee),
-          gt(assignment.fee, 0),
+          or(gt(assignment.fee, 0), gt(assignment.travelFee, 0)),
           isNull(assignment.feePaidAt),
+          eq(user.unpaid, 0),
           ne(assignment.status, 'cancelled'),
           notInArray(commission.status, INACTIVE_COMMISSION),
         ),
@@ -1344,7 +1391,8 @@ export class CommissionService {
         commissionId: row.commissionId,
         commissionTitle: row.commissionTitle,
         status: row.status,
-        fee: Number(row.fee),
+        fee: Number(row.fee ?? 0),
+        travelFee: Number(row.travelFee ?? 0),
         lastEnd: row.lastEnd ? fromDb(String(row.lastEnd)) : null,
         employee: {
           id: row.employeeId,
@@ -1369,7 +1417,12 @@ export class CommissionService {
     const found = await this.db
       .select({ id: assignment.id })
       .from(assignment)
-      .where(and(inArray(assignment.id, unique), isNotNull(assignment.fee)));
+      .where(
+        and(
+          inArray(assignment.id, unique),
+          or(isNotNull(assignment.fee), isNotNull(assignment.travelFee)),
+        ),
+      );
     const missing = unique.filter((id) => !found.some((f) => f.id === id));
     if (missing.length) {
       throw new BadRequestException(
@@ -1429,7 +1482,6 @@ export class CommissionService {
             }
           : null,
       deliveryDue: a.deliveryDue!,
-      deliverables: a.deliverables,
       daysLeft: daysBetween(today, a.deliveryDue!),
     }));
   }
@@ -1597,7 +1649,28 @@ async function insertAssignment(
     .$returningId();
   await insertPeriods(tx, id, input.periods);
   await insertStep(tx, id, input.status ?? 'planned', setBy);
+  await dropFeeIfUnpaid(tx, id);
   return id;
+}
+
+/**
+ * Someone who works without pay gets no fee: whatever fee an open job of
+ * theirs still has goes (one already paid stays, as what happened).
+ */
+async function dropFeeIfUnpaid(tx: Tx, id: number) {
+  await tx
+    .update(assignment)
+    .set({ fee: null, travelFee: null })
+    .where(
+      and(
+        eq(assignment.id, id),
+        isNull(assignment.feePaidAt),
+        inArray(
+          assignment.employeeId,
+          tx.select({ id: user.id }).from(user).where(eq(user.unpaid, 1)),
+        ),
+      ),
+    );
 }
 
 /**
@@ -1611,13 +1684,17 @@ function responseFor(
   response: AssignmentResponse | null;
   respondedAt: string | null;
   assignedBy: number | null;
+  declinedBy?: null;
+  declinedAt?: null;
 } {
   if (employeeId === null) {
     return { response: null, respondedAt: null, assignedBy: null };
   }
+  // Someone on it again: who said no before no longer matters
+  const fresh = { declinedBy: null, declinedAt: null };
   return employeeId === assignedBy
-    ? { response: 'accepted', respondedAt: localNow(), assignedBy }
-    : { response: 'pending', respondedAt: null, assignedBy };
+    ? { response: 'accepted', respondedAt: localNow(), assignedBy, ...fresh }
+    : { response: 'pending', respondedAt: null, assignedBy, ...fresh };
 }
 
 function assertCanAssign(actor: Actor) {
@@ -1715,16 +1792,17 @@ function assignmentValues(
   if (dto.employeeId !== undefined) changes.employeeId = dto.employeeId;
   if (dto.amount !== undefined) changes.amount = dto.amount;
   if (dto.fee !== undefined) changes.fee = dto.fee;
+  if (dto.travelFee !== undefined) changes.travelFee = dto.travelFee;
   if (dto.feePaidAt !== undefined) changes.feePaidAt = date(dto.feePaidAt);
   if (dto.deliveryDue !== undefined)
     changes.deliveryDue = dto.deliveryDue || null;
-  if (dto.deliverables !== undefined) changes.deliverables = dto.deliverables;
   return changes;
 }
 
 /** Whether these values set a fee or its payment (not just leave them empty). */
 const setsFee = (dto: UpdateAssignmentDto) =>
   (dto.fee !== undefined && dto.fee !== null) ||
+  (dto.travelFee !== undefined && dto.travelFee !== null) ||
   (dto.feePaidAt !== undefined && dto.feePaidAt !== null);
 
 /**
@@ -1733,11 +1811,13 @@ const setsFee = (dto: UpdateAssignmentDto) =>
  */
 function assertTerms(values: {
   fee?: number | null;
+  travelFee?: number | null;
   feePaidAt?: string | null;
   deliveryDue?: string | null;
   periods?: { startAt: string }[];
 }) {
-  if (values.feePaidAt && (values.fee === undefined || values.fee === null)) {
+  const none = (value?: number | null) => value === undefined || value === null;
+  if (values.feePaidAt && none(values.fee) && none(values.travelFee)) {
     throw new BadRequestException('A fee can only be paid when there is one');
   }
   if (!deliveryFits(values.deliveryDue, values.periods ?? [])) {

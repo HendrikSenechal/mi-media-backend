@@ -39,6 +39,7 @@ export interface OwedJob {
   commissionTitle: string;
   status: AssignmentStatus;
   fee: number;
+  travelFee: number;
   // When its last day ends ("2027-06-12T23:30"), none without days
   lastEnd: string | null;
   employee: { id: number; name: string; lastname: string };
@@ -69,8 +70,9 @@ export function owedPerPerson(jobs: OwedJob[], now: string) {
       due: 0,
       jobs: [],
     };
-    person.open = cents(person.open + job.fee);
-    if (due) person.due = cents(person.due + job.fee);
+    const owes = job.fee + job.travelFee;
+    person.open = cents(person.open + owes);
+    if (due) person.due = cents(person.due + owes);
     person.jobs.push({ ...job, due });
     people.set(employee.id, person);
   }

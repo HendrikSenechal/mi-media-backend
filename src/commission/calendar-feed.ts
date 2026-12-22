@@ -37,6 +37,7 @@ const LABELS = {
     other: 'Andere',
   },
   commissionStatus: {
+    new: 'Nieuw',
     offer: 'Offerte verstuurd',
     declined: 'Offerte afgewezen',
     confirmed: 'Bevestigd',
@@ -185,7 +186,7 @@ function event(item: FeedPeriod, options: FeedOptions, stamp: string) {
       .map(escape)
       .join(',')}`,
     // An offer is not certain yet; cancelled ones stay visible as such
-    `STATUS:${cancelled ? 'CANCELLED' : commission.status === 'offer' ? 'TENTATIVE' : 'CONFIRMED'}`,
+    `STATUS:${cancelled ? 'CANCELLED' : commission.status === 'new' || commission.status === 'offer' ? 'TENTATIVE' : 'CONFIRMED'}`,
     // Someone else's job doesn't make you busy
     `TRANSP:${!options.everyone || mine ? 'OPAQUE' : 'TRANSPARENT'}`,
     'END:VEVENT',

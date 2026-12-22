@@ -1,0 +1,1 @@
+ALTER TABLE `assignment` ADD `TRAVEL_FEE` decimal(10,2);

@@ -51,6 +51,7 @@ describe('owedPerPerson', () => {
     commissionTitle: 'Wedding',
     status: 'planned',
     fee: 100,
+    travelFee: 0,
     lastEnd: null,
     employee: lotte,
     ...fields,

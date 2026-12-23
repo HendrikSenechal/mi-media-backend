@@ -28,6 +28,7 @@ import {
   type RequestEventDay,
 } from './schema';
 import { Role } from '../common/enums';
+import { ASSIGNMENT_STEPS } from '../commission/commission.dto';
 
 const DEMO_MARK = 'Testdata.';
 
@@ -557,6 +558,29 @@ const LOCATIONS = [
 // A local date and time `days` from now: "2027-06-12 14:00:00"
 const at = (days: number, time: string) =>
   `${inDays(days, time).replace('T', ' ')}:00`;
+
+// An assignment's track and trace: planned before the shoot, shot when it was
+// over, and each later step a day further (yesterday at the latest)
+const stepsUpTo = (a: AssignmentSeed) => {
+  const [startDay] = a.periods[0].start;
+  const end = a.periods[a.periods.length - 1].end;
+  const planned = {
+    step: 'planned' as AssignmentStatus,
+    reachedAt: at(Math.min(-1, startDay - 10), '09:00'),
+  };
+  if (a.status === 'cancelled') {
+    return [planned, { step: a.status, reachedAt: at(-1, '15:00') }];
+  }
+  const steps = ASSIGNMENT_STEPS[a.type];
+  return steps.slice(0, steps.indexOf(a.status) + 1).map((step, i) => {
+    if (i === 0) return planned;
+    if (step === 'shot') return { step, reachedAt: at(...end) };
+    return {
+      step,
+      reachedAt: at(Math.min(end[0] + i - 1, -1), `${11 + i}:00`),
+    };
+  });
+};
 
 type PeriodSeed = {
   start: [number, string];
@@ -1555,13 +1579,9 @@ async function main() {
           position: index + 1,
         })),
       );
-      // Its track and trace: planned yesterday, a later step after the shoot
-      await db.insert(assignmentStep).values({
-        assignmentId,
-        step: a.status,
-        reachedAt:
-          a.status === 'planned' ? at(-1, '09:00') : at(...a.periods[0].end),
-      });
+      await db
+        .insert(assignmentStep)
+        .values(stepsUpTo(a).map((step) => ({ assignmentId, ...step })));
     }
   }
 

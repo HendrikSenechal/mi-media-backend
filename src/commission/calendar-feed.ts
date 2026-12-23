@@ -50,7 +50,7 @@ const LABELS = {
     shot: 'Opgenomen',
     selected: 'Geselecteerd',
     edited: 'Bewerkt',
-    graded: 'Kleur afgewerkt',
+    graded: 'Color grade',
     delivered: 'Afgeleverd',
     cancelled: 'Geannuleerd',
   },

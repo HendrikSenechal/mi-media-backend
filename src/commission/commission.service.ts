@@ -55,12 +55,6 @@ import { type PageSlice } from '../common/common.dto';
 import { text } from '../client/client.format';
 import { toLocationResponse } from '../location/location.service';
 import {
-  commissionDay,
-  COUNTED_STATUSES,
-  dayOfEnd,
-  FiscalService,
-} from '../fiscal/fiscal.service';
-import {
   ASSIGNMENT_STEPS,
   AssignmentConflictDto,
   AssignmentInputDto,
@@ -194,6 +188,17 @@ export interface FeedPeriod {
   } | null;
 }
 
+// The commissions whose assignments count as revenue
+const COUNTED_STATUSES = ['confirmed', 'delivered', 'done'] as const;
+
+/**
+ * The day a commission counts on in the figures: the end of its last period
+ * (one ending at midnight on the day before), null without periods.
+ */
+const commissionDay = sql<
+  string | null
+>`(SELECT DATE(MAX(${assignmentPeriod.endAt}) - INTERVAL 1 SECOND) FROM ${assignmentPeriod} INNER JOIN ${assignment} ON ${assignment.id} = ${assignmentPeriod.assignmentId} WHERE ${assignment.commissionId} = ${commission.id})`;
+
 type Tx = Parameters<Parameters<DatabaseProvider['transaction']>[0]>[0];
 
 export interface CommissionFilter {
@@ -204,9 +209,6 @@ export interface CommissionFilter {
   employeeIds?: number[];
   // A day (2026-11-03): the commissions that take place nearest to it first
   near?: string;
-  // The fiscal year they're booked in; those without days count for this
-  // year and later
-  year?: number;
   // One page; without it, all of them
   slice?: PageSlice | null;
 }
@@ -219,7 +221,6 @@ export interface CommissionFilter {
 export class CommissionService {
   constructor(
     @InjectDrizzle() private readonly db: DatabaseProvider,
-    private readonly fiscal: FiscalService,
     private readonly notifications: NotificationService,
   ) {}
 
@@ -251,18 +252,6 @@ export class CommissionService {
           like(client.name, pattern),
           like(commission.invoiceNumber, pattern),
         )!,
-      );
-    }
-    if (filter.year !== undefined) {
-      const { year } = filter;
-      const inYear = and(
-        gte(commissionDay, `${year}-01-01`),
-        lt(commissionDay, `${year + 1}-01-01`),
-      )!;
-      conditions.push(
-        year >= Number(localNow().slice(0, 4))
-          ? or(inYear, sql`${commissionDay} IS NULL`)!
-          : inYear,
       );
     }
 
@@ -338,9 +327,8 @@ export class CommissionService {
     const typesOf = (id: number) =>
       sortTypes(counts.filter((c) => c.commissionId === id).map((c) => c.type));
 
-    const closed = await this.fiscal.closedTest();
     const items = rows.map((row) =>
-      toSummary(row.commission, row.clientName, closed, {
+      toSummary(row.commission, row.clientName, {
         assignmentCount: countOf(row.commission.id),
         assignmentTypes: typesOf(row.commission.id),
         totalAmount: totalOf(row.commission.id),
@@ -561,21 +549,19 @@ export class CommissionService {
   }
 
   /**
-   * The dashboard: a fiscal year's figures (this one when left out; only
-   * with `withFigures`), and the coming commissions `userId` works on (an
+   * The dashboard: this year's figures (only with `withFigures`), and the
+   * coming commissions `userId` works on (an
    * assignment of theirs with a day still to come).
    */
   async dashboard(
     userId: number,
     withFigures: boolean,
-    fiscalYear?: number,
   ): Promise<DashboardResponseDto> {
-    const year = fiscalYear ?? Number(localNow().slice(0, 4));
+    const year = Number(localNow().slice(0, 4));
     const inYear = (day: SQL) =>
       and(gte(day, `${year}-01-01`), lt(day, `${year + 1}-01-01`));
 
-    // Each assignment once, on the day its commission is booked: when that
-    // ends
+    // Each assignment once, on the day its commission ends
     const thisYear: {
       amount: number | null;
       invoicedAt: string | null;
@@ -687,10 +673,9 @@ export class CommissionService {
     const assignments = await this.assignmentsOf([id]);
     const periods = assignments.flatMap((a) => a.periods);
     const c = row.commission;
-    const closed = await this.fiscal.closedTest();
 
     return {
-      ...toSummary(c, row.clientName, closed, {
+      ...toSummary(c, row.clientName, {
         assignmentCount: assignments.length,
         assignmentTypes: sortTypes(assignments.map((a) => a.type)),
         totalAmount: assignments.reduce(
@@ -745,9 +730,6 @@ export class CommissionService {
       await this.assertAssignment(input);
       assertTerms(input);
     }
-    await this.fiscal.assertOpen(
-      lastDay(assignments.flatMap((a) => a.periods)),
-    );
     if (dto.requestId !== undefined)
       await this.assertConvertible(dto.requestId);
 
@@ -796,23 +778,7 @@ export class CommissionService {
     id: number,
     dto: UpdateCommissionDto,
   ): Promise<CommissionResponseDto> {
-    const found = await this.getById(id);
-    // In a closed quarter its client, status (other than confirmed, delivered and done)
-    // and invoice stay as they are
-    const counted = (status: CommissionStatus) =>
-      (COUNTED_STATUSES as readonly string[]).includes(status);
-    if (
-      (dto.clientId !== undefined && dto.clientId !== found.client.id) ||
-      (dto.status !== undefined &&
-        dto.status !== found.status &&
-        !(counted(dto.status) && counted(found.status))) ||
-      (dto.invoicedAt !== undefined &&
-        (dto.invoicedAt || null) !== found.invoicedAt) ||
-      (dto.invoiceNumber !== undefined &&
-        text(dto.invoiceNumber) !== found.invoiceNumber)
-    ) {
-      await this.fiscal.assertOpen(found.bookedOn);
-    }
+    await this.getById(id);
     if (dto.clientId !== undefined) await this.assertClient(dto.clientId);
     if (dto.locationId) await this.assertLocations([dto.locationId]);
     const changes = commissionValues(dto);
@@ -830,7 +796,6 @@ export class CommissionService {
   /** Deletes a commission and its assignments; its request goes back to handled. */
   async remove(id: number): Promise<void> {
     const found = await this.getById(id);
-    await this.fiscal.assertOpen(found.bookedOn);
     await this.db.transaction(async (tx) => {
       if (found.requestId !== null) {
         await tx
@@ -848,14 +813,10 @@ export class CommissionService {
     actor: Actor,
   ): Promise<AssignmentResponseDto> {
     const dto = withHourlyFee(input);
-    const found = await this.getById(commissionId);
+    await this.getById(commissionId);
     if (dto.employeeId || setsFee(dto)) assertCanAssign(actor);
     await this.assertAssignment(dto);
     assertTerms(dto);
-    await this.fiscal.assertOpen(
-      found.bookedOn,
-      lastDay([...found.assignments.flatMap((a) => a.periods), ...dto.periods]),
-    );
     const id = await this.db.transaction(async (tx) => {
       const id = await insertAssignment(tx, commissionId, dto, actor.id);
       await settleCommissions(tx, commissionId);
@@ -909,28 +870,6 @@ export class CommissionService {
         dto.deliveryDue !== undefined ? dto.deliveryDue : found.deliveryDue,
       periods: dto.periods ?? found.periods,
     });
-    // Its price, days and whether it's cancelled stay in a closed quarter
-    const samePeriods =
-      dto.periods === undefined ||
-      JSON.stringify(dto.periods.map((p) => [p.startAt, p.endAt])) ===
-        JSON.stringify(found.periods.map((p) => [p.startAt, p.endAt]));
-    const cancelled = (status?: AssignmentStatus) => status === 'cancelled';
-    if (
-      !samePeriods ||
-      (dto.amount !== undefined &&
-        (dto.amount === null ? null : Number(dto.amount)) !== found.amount) ||
-      (dto.status !== undefined &&
-        cancelled(dto.status) !== cancelled(found.status))
-    ) {
-      const current = await this.getById(found.commissionId);
-      const others = current.assignments
-        .filter((a) => a.id !== id)
-        .flatMap((a) => a.periods);
-      await this.fiscal.assertOpen(
-        current.bookedOn,
-        lastDay([...others, ...(dto.periods ?? found.periods)]),
-      );
-    }
     await this.db.transaction(async (tx) => {
       const changes = assignmentValues(dto);
       if (dto.title !== undefined) changes.title = dto.title.trim();
@@ -1201,9 +1140,6 @@ export class CommissionService {
 
   async removeAssignment(id: number): Promise<void> {
     const found = await this.getAssignment(id);
-    await this.fiscal.assertOpen(
-      (await this.getById(found.commissionId)).bookedOn,
-    );
     await this.db.transaction(async (tx) => {
       await tx.delete(assignment).where(eq(assignment.id, id));
       await settleCommissions(tx, found.commissionId);
@@ -1874,7 +1810,6 @@ type Summary = { [K in keyof CommissionSummaryDto]: CommissionSummaryDto[K] };
 function toSummary(
   c: typeof commission.$inferSelect,
   clientName: string,
-  closed: (day: string | null) => boolean,
   extra: Pick<
     Summary,
     | 'assignmentCount'
@@ -1897,8 +1832,6 @@ function toSummary(
     paidAt: c.paidAt ? c.paidAt.slice(0, 10) : null,
     createdAt: c.createdAt,
     ...extra,
-    bookedOn: extra.lastEnd ? dayOfEnd(extra.lastEnd) : null,
-    locked: closed(extra.lastEnd ? dayOfEnd(extra.lastEnd) : null),
   };
 }
 
@@ -1933,12 +1866,3 @@ const otherSide = (row: Overlap): AssignmentConflictDto => ({
   startAt: fromDb(String(row.otherStartAt)),
   endAt: fromDb(String(row.otherEndAt)),
 });
-
-// The day the last of these periods counts for, none without periods
-const lastDay = (periods: { endAt: string }[]) => {
-  const end = periods
-    .map((p) => p.endAt)
-    .sort()
-    .at(-1);
-  return end ? dayOfEnd(end) : null;
-};

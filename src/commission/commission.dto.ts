@@ -534,21 +534,6 @@ export class CommissionSummaryDto {
   })
   lastEnd: string | null;
 
-  @ApiProperty({
-    nullable: true,
-    type: String,
-    example: '2026-12-31',
-    description:
-      'The day its books count it on: when its last period ends (none without periods)',
-  })
-  bookedOn: string | null;
-
-  @ApiProperty({
-    description:
-      "Booked in a closed quarter: its prices, days, status and invoice can't change",
-  })
-  locked: boolean;
-
   @ApiProperty()
   createdAt: string;
 }

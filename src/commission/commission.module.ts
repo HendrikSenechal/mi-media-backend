@@ -8,17 +8,10 @@ import { ShotOnTimeService } from './shot-on-time.service';
 import { AiModule } from '../ai/ai.module';
 import { LocationModule } from '../location/location.module';
 import { DrizzleModule } from '../drizzle/drizzle.module';
-import { FiscalModule } from '../fiscal/fiscal.module';
 import { NotificationModule } from '../notification/notification.module';
 
 @Module({
-  imports: [
-    DrizzleModule,
-    FiscalModule,
-    NotificationModule,
-    AiModule,
-    LocationModule,
-  ],
+  imports: [DrizzleModule, NotificationModule, AiModule, LocationModule],
   controllers: [
     CommissionController,
     CalendarFeedController,

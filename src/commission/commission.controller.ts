@@ -89,13 +89,6 @@ export class CommissionController {
     example: '21,22',
     description: 'Only commissions with a job for one of these people (ids)',
   })
-  @ApiQuery({
-    name: 'year',
-    required: false,
-    type: Number,
-    description:
-      'The fiscal year they are booked in (by the day they end); from this year on also those without days',
-  })
   @ApiPageQuery()
   @Get()
   async getAll(
@@ -104,7 +97,6 @@ export class CommissionController {
     @Query('clientId') clientId?: string,
     @Query('employees') employees?: string,
     @Query('near') near?: string,
-    @Query('year') year?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ): Promise<CommissionListResponseDto> {
@@ -120,7 +112,6 @@ export class CommissionController {
         .filter((id) => /^\d+$/.test(id))
         .map(Number),
       near: near && /^\d{4}-\d{2}-\d{2}$/.test(near) ? near : undefined,
-      year: year && /^\d{4}$/.test(year) ? Number(year) : undefined,
       slice: pageSlice(page, limit),
     });
   }
@@ -162,21 +153,11 @@ export class CommissionController {
     Role.EMPLOYEE,
     Role.CLIENT,
   )
-  @ApiQuery({
-    name: 'year',
-    required: false,
-    type: Number,
-    description: 'The fiscal year of the figures; this one when left out',
-  })
   @Get('dashboard')
-  dashboard(
-    @CurrentUser() current: Session,
-    @Query('year') year?: string,
-  ): Promise<DashboardResponseDto> {
+  dashboard(@CurrentUser() current: Session): Promise<DashboardResponseDto> {
     return this.commissionService.dashboard(
       current.id,
       current.roles.some((role) => FIGURES_ROLES.includes(role)),
-      year && /^\d{4}$/.test(year) ? Number(year) : undefined,
     );
   }
 

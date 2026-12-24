@@ -323,6 +323,41 @@
       "when": 1798052005567,
       "tag": "0045_commission_payment_statuses",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "5",
+      "when": 1798131179404,
+      "tag": "0046_request_agent",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "5",
+      "when": 1798132005259,
+      "tag": "0047_category_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "5",
+      "when": 1798132206066,
+      "tag": "0048_rate_max_hours",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "5",
+      "when": 1798133250109,
+      "tag": "0049_agent_filled",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "5",
+      "when": 1798136572876,
+      "tag": "0050_request_sources",
+      "breakpoints": true
     }
   ]
 }

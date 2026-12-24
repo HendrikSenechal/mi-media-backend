@@ -38,10 +38,13 @@ import {
   assignmentStep,
   client,
   commission,
+  categorySetting,
   deliveryTerm,
   location,
   request,
+  standardRate,
   user,
+  userSkill,
   type AssignmentResponse,
   type AssignmentStatus,
   type AssignmentType,
@@ -66,9 +69,12 @@ import {
   CreateCommissionDto,
   DashboardResponseDto,
   DeliveryDto,
+  OWN_CATEGORIES,
+  type OwnCategory,
   DeliveryTermsDto,
   DoubleBookingDto,
   EmployeeOptionDto,
+  StandardRatesDto,
   MyAssignmentDto,
   OwedListDto,
   PeriodInputDto,
@@ -84,6 +90,8 @@ import {
   owedPerPerson,
   toDb,
 } from './commission.rules';
+import { type OpenJob, recommend } from './commission.recommend';
+import { periodsKey, stillFilled } from './commission.filled';
 import { settleCommissions } from './commission.settle';
 
 // Who does something: assigning employees, and their fees, is for
@@ -92,6 +100,9 @@ export interface Actor {
   id: number;
   canAssign: boolean;
 }
+
+// While a commission can still go ahead, someone is suggested for its jobs
+const SUGGESTING: CommissionStatus[] = ['new', 'offer', 'confirmed'];
 
 // Commissions that no longer take place: their jobs don't clash with others
 const INACTIVE_COMMISSION: CommissionStatus[] = ['cancelled', 'declined'];
@@ -184,7 +195,7 @@ export interface FeedPeriod {
 }
 
 // Days until delivery, as long as none are saved in the settings
-const DEFAULT_TERMS: DeliveryTermsDto = { photo: 3, clips: 7, video: 21 };
+const DEFAULT_TERMS = { photo: 3, clips: 7, video: 21 };
 
 // The commissions whose assignments count as revenue
 const COUNTED_STATUSES = [
@@ -654,10 +665,14 @@ export class CommissionService {
       .where(eq(commission.id, id));
     if (!row) throw new NotFoundException('No commission with this id exists');
 
+    const c = row.commission;
     const assignments = await this.assignmentsOf([id]);
     const periods = assignments.flatMap((a) => a.periods);
-    const c = row.commission;
+    if (SUGGESTING.includes(c.status)) await this.addSuggestions(assignments);
 
+    // Confirmed: looked over, so no longer worth telling apart
+    const open = ['new', 'offer'].includes(c.status);
+    if (!open) for (const a of assignments) a.auto = [];
     return {
       ...toSummary(c, row.clientName, {
         assignmentCount: assignments.length,
@@ -697,6 +712,22 @@ export class CommissionService {
             }
           : null,
       updatedAt: c.updatedAt,
+      agent: c.agentStatus && {
+        status: c.agentStatus,
+        notes: c.agentReport?.notes ?? null,
+        // What was added in the meantime isn't extra any more
+        upsell: (c.agentReport?.upsell ?? []).filter(
+          (extra) => !assignments.some((a) => a.type === extra.type),
+        ),
+      },
+      auto: open
+        ? stillFilled(c.agentFilled, {
+            title: c.title,
+            description: c.description,
+            category: c.category,
+            location: c.locationId,
+          })
+        : [],
       assignments,
     };
   }
@@ -738,14 +769,20 @@ export class CommissionService {
       return id;
     });
     for (const assignmentId of added) await this.askEmployee(assignmentId);
+    if (dto.status === 'confirmed') await this.askSuggested(id, actor);
     return this.getById(id);
   }
 
+  /**
+   * Changes a commission. Once the client confirms, whoever is suggested for
+   * the jobs nobody is on yet is asked straight away.
+   */
   async update(
     id: number,
     dto: UpdateCommissionDto,
+    actor: Actor,
   ): Promise<CommissionResponseDto> {
-    await this.getById(id);
+    const before = await this.getById(id);
     if (dto.clientId !== undefined) await this.assertClient(dto.clientId);
     if (dto.locationId) await this.assertLocations([dto.locationId]);
     const changes = commissionValues(dto);
@@ -754,8 +791,15 @@ export class CommissionService {
     if (Object.keys(changes).length) {
       await this.db.transaction(async (tx) => {
         await tx.update(commission).set(changes).where(eq(commission.id, id));
+        await takeOver(tx, id);
         await settleCommissions(tx, id);
       });
+    }
+    if (
+      dto.status === 'confirmed' &&
+      ['new', 'offer', ...INACTIVE_COMMISSION].includes(before.status)
+    ) {
+      await this.askSuggested(id, actor);
     }
     return this.getById(id);
   }
@@ -783,6 +827,7 @@ export class CommissionService {
     assertTerms(dto);
     const id = await this.db.transaction(async (tx) => {
       const id = await insertAssignment(tx, commissionId, dto, actor.id);
+      await takeOver(tx, commissionId);
       await settleCommissions(tx, commissionId);
       return id;
     });
@@ -834,6 +879,10 @@ export class CommissionService {
     await this.db.transaction(async (tx) => {
       const changes = assignmentValues(dto);
       if (dto.title !== undefined) changes.title = dto.title.trim();
+      // Another price than the agent's: no longer where it came from
+      if (dto.amount !== undefined && (dto.amount ?? null) !== found.amount) {
+        changes.priceBasis = null;
+      }
       if (reassigned) {
         Object.assign(changes, responseFor(dto.employeeId ?? null, setBy));
       }
@@ -850,6 +899,7 @@ export class CommissionService {
         await insertPeriods(tx, id, dto.periods);
       }
       await dropFeeIfUnpaid(tx, id);
+      await takeOver(tx, found.commissionId);
       await settleCommissions(tx, found.commissionId);
     });
     if (reassigned) {
@@ -970,6 +1020,81 @@ export class CommissionService {
       return found;
     }
     return this.myAssignment(userId, id);
+  }
+
+  /** Puts someone on a job nobody is on yet, and asks them. */
+  async ask(
+    id: number,
+    employeeId: number,
+    actor: Actor,
+  ): Promise<AssignmentResponseDto> {
+    assertCanAssign(actor);
+    await this.getAssignment(id);
+    await this.assertAssignment({ employeeId });
+    if (
+      !(await this.putOn(id, employeeId, responseFor(employeeId, actor.id)))
+    ) {
+      throw new ConflictException('Someone is on this assignment already');
+    }
+    return this.getAssignment(id);
+  }
+
+  // Asks everyone suggested for this commission's jobs. Chosen by rank, not
+  // by themselves: whoever confirmed it still answers for their own jobs too
+  private async askSuggested(id: number, actor: Actor) {
+    const { assignments } = await this.getById(id);
+    for (const { id: jobId, suggested } of assignments) {
+      if (!suggested) continue;
+      await this.putOn(jobId, suggested.id, {
+        ...responseFor(suggested.id, actor.id),
+        response: 'pending',
+        respondedAt: null,
+      });
+    }
+  }
+
+  // On the job, by the hour at their own rate when it has no fee yet, and
+  // asked; false when someone was on it in the meantime
+  private async putOn(
+    id: number,
+    employeeId: number,
+    answer: ReturnType<typeof responseFor>,
+  ): Promise<boolean> {
+    const found = await this.getAssignment(id);
+    const rates = new Map(
+      (
+        await this.db
+          .select({ id: user.id, hourlyRate: user.hourlyRate })
+          .from(user)
+          .where(inArray(user.id, [employeeId, found.declined?.id ?? 0]))
+      ).map((person) => [person.id, person.hourlyRate]),
+    );
+    const hourlyRate = rates.get(employeeId) ?? null;
+    // Still at the rate of the one who said no: that was theirs
+    const theirs =
+      found.declined !== null &&
+      found.feeRate !== null &&
+      found.feeRate === rates.get(found.declined.id);
+    const open = !found.feePaidAt && (found.fee === null || theirs);
+    const fee =
+      hourlyRate === null ? null : hourlyFee(hourlyRate, found.periods);
+    const done = await this.db.transaction(async (tx) => {
+      const [result] = await tx
+        .update(assignment)
+        .set({
+          employeeId,
+          ...answer,
+          ...(open && { fee, feeRate: fee === null ? null : hourlyRate }),
+        })
+        .where(and(eq(assignment.id, id), isNull(assignment.employeeId)));
+      if (!result.affectedRows) return false;
+      await dropFeeIfUnpaid(tx, id);
+      await takeOver(tx, found.commissionId);
+      await settleCommissions(tx, found.commissionId);
+      return true;
+    });
+    if (done) await this.askEmployee(id);
+    return done;
   }
 
   // The job's employee is asked whether they're available (when it waits
@@ -1102,11 +1227,210 @@ export class CommissionService {
     const found = await this.getAssignment(id);
     await this.db.transaction(async (tx) => {
       await tx.delete(assignment).where(eq(assignment.id, id));
+      await takeOver(tx, found.commissionId);
       await settleCommissions(tx, found.commissionId);
     });
   }
 
-  /** Who can do an assignment: active accounts except clients. */
+  // Who does each kind of work, first in rank first: active, and no client
+  private async ranks(): Promise<Record<AssignmentType, number[]>> {
+    const rows = await this.db
+      .select({ userId: userSkill.userId, type: userSkill.type })
+      .from(userSkill)
+      .innerJoin(user, eq(user.id, userSkill.userId))
+      .where(and(eq(user.active, 1), inArray(user.role, EMPLOYEE_ROLES)))
+      .orderBy(asc(userSkill.position), asc(userSkill.id));
+    const ranks: Record<AssignmentType, number[]> = {
+      photo: [],
+      video: [],
+      clips: [],
+    };
+    for (const { userId, type } of rows) ranks[type].push(userId);
+    return ranks;
+  }
+
+  // The suggestion for each of these open jobs (see recommend)
+  private async suggest(jobs: OpenJob[]) {
+    const ranks = await this.ranks();
+    const busy = new Map<number, PeriodInputDto[]>();
+    const people = [...new Set(jobs.flatMap((job) => ranks[job.type]))];
+    const periods = jobs.flatMap((job) => job.periods);
+    if (people.length && periods.length) {
+      const first = periods.map((p) => p.startAt).sort()[0];
+      const last = periods
+        .map((p) => p.endAt)
+        .sort()
+        .at(-1)!;
+      const rows = await this.db
+        .select({
+          employeeId: assignment.employeeId,
+          startAt: assignmentPeriod.startAt,
+          endAt: assignmentPeriod.endAt,
+        })
+        .from(assignmentPeriod)
+        .innerJoin(assignment, eq(assignment.id, assignmentPeriod.assignmentId))
+        .innerJoin(commission, eq(commission.id, assignment.commissionId))
+        .where(
+          and(
+            inArray(assignment.employeeId, people),
+            ne(assignment.status, 'cancelled'),
+            notInArray(commission.status, INACTIVE_COMMISSION),
+            lt(assignmentPeriod.startAt, toDb(last)),
+            gt(assignmentPeriod.endAt, toDb(first)),
+          ),
+        );
+      for (const { employeeId, startAt, endAt } of rows) {
+        const period = { startAt: fromDb(startAt), endAt: fromDb(endAt) };
+        busy.set(employeeId!, [...(busy.get(employeeId!) ?? []), period]);
+      }
+    }
+    return recommend(jobs, ranks, busy);
+  }
+
+  // Who to ask, on the jobs still to come that nobody is on
+  private async addSuggestions(assignments: AssignmentResponseDto[]) {
+    const now = localNow().slice(0, 16).replace(' ', 'T');
+    const open = assignments.filter(
+      (a) =>
+        !a.employee &&
+        a.status === 'planned' &&
+        (!a.periods.length || a.periods.some((p) => p.endAt > now)),
+    );
+    if (!open.length) return;
+    const found = await this.suggest(
+      open.map((a) => ({
+        id: a.id,
+        type: a.type,
+        periods: a.periods,
+        declinedBy: a.declined?.id ?? null,
+      })),
+    );
+    const ids = [...found.values()].flatMap((one) => [
+      one.userId,
+      ...one.passed.map((p) => p.userId),
+    ]);
+    if (!ids.length) return;
+    const people = new Map(
+      (
+        await this.db
+          .select({ id: user.id, name: user.name, lastname: user.lastname })
+          .from(user)
+          .where(inArray(user.id, ids))
+      ).map((person) => [person.id, person]),
+    );
+    for (const job of open) {
+      const one = found.get(job.id);
+      const person = one && people.get(one.userId);
+      if (!person) continue;
+      job.suggested = {
+        ...person,
+        passed: one.passed.map(({ userId, reason }) => ({
+          name: people.get(userId)?.name ?? '',
+          reason,
+        })),
+      };
+    }
+  }
+
+  /** What the ones suggested for these jobs would get for their hours. */
+  async suggestedCosts(
+    jobs: Omit<OpenJob, 'declinedBy'>[],
+  ): Promise<Map<number, number>> {
+    const found = await this.suggest(
+      jobs.map((job) => ({ ...job, declinedBy: null })),
+    );
+    const costs = new Map<number, number>();
+    if (!found.size) return costs;
+    const rates = await this.db
+      .select({ id: user.id, hourlyRate: user.hourlyRate })
+      .from(user)
+      .where(and(eq(user.unpaid, 0), isNotNull(user.hourlyRate)));
+    for (const job of jobs) {
+      const rate = rates.find((r) => r.id === found.get(job.id)?.userId);
+      costs.set(job.id, hourlyFee(rate?.hourlyRate ?? 0, job.periods) ?? 0);
+    }
+    return costs;
+  }
+
+  /** What a job costs without earlier ones to go by; empty until set. */
+  async standardRates(): Promise<StandardRatesDto> {
+    const rows = await this.db.select().from(standardRate);
+    const of = (type: AssignmentType) => {
+      const row = rows.find((one) => one.type === type);
+      return {
+        perJob: row?.perJob ?? null,
+        maxHours: row?.maxHours ?? null,
+        perHour: row?.perHour ?? null,
+      };
+    };
+    return {
+      photo: of('photo'),
+      clips: of('clips'),
+      video: of('video'),
+      categories: await this.perCategory((row) => ({
+        perJob: row?.perJob ?? null,
+        maxHours: row?.maxHours ?? null,
+        perHour: row?.perHour ?? null,
+      })),
+    };
+  }
+
+  async saveStandardRates(dto: StandardRatesDto): Promise<StandardRatesDto> {
+    await this.db.transaction(async (tx) => {
+      for (const type of TYPE_ORDER) {
+        const values = {
+          perJob: dto[type].perJob ?? null,
+          maxHours: dto[type].maxHours ?? null,
+          perHour: dto[type].perHour ?? null,
+        };
+        await tx
+          .insert(standardRate)
+          .values({ type, ...values })
+          .onDuplicateKeyUpdate({ set: values });
+      }
+      await this.saveCategories(tx, (category, type) => ({
+        perJob: dto.categories[category][type].perJob ?? null,
+        maxHours: dto.categories[category][type].maxHours ?? null,
+        perHour: dto.categories[category][type].perHour ?? null,
+      }));
+    });
+    return this.standardRates();
+  }
+
+  // One value per category and kind of job, from what is saved for them
+  private async perCategory<T>(
+    of: (row: typeof categorySetting.$inferSelect | undefined) => T,
+  ) {
+    const rows = await this.db.select().from(categorySetting);
+    const set = (category: OwnCategory) => {
+      const one = (type: AssignmentType) =>
+        of(rows.find((r) => r.category === category && r.type === type));
+      return { photo: one('photo'), clips: one('clips'), video: one('video') };
+    };
+    return Object.fromEntries(
+      OWN_CATEGORIES.map((category) => [category, set(category)]),
+    ) as Record<OwnCategory, Record<AssignmentType, T>>;
+  }
+
+  // Only the given columns change: rates and terms are saved apart
+  private async saveCategories(
+    tx: Tx,
+    of: (
+      category: OwnCategory,
+      type: AssignmentType,
+    ) => Partial<typeof categorySetting.$inferInsert>,
+  ) {
+    for (const category of OWN_CATEGORIES) {
+      for (const type of TYPE_ORDER) {
+        const values = of(category, type);
+        await tx
+          .insert(categorySetting)
+          .values({ ...values, category, type })
+          .onDuplicateKeyUpdate({ set: values });
+      }
+    }
+  }
+
   /**
    * Who can do a job. Their home address and rates (for the route and the
    * fee) only go to those who set fees: administrators and managers.
@@ -1129,6 +1453,7 @@ export class CommissionService {
       .from(user)
       .where(and(eq(user.active, 1), inArray(user.role, EMPLOYEE_ROLES)))
       .orderBy(asc(user.name), asc(user.lastname));
+    const ranks = await this.ranks();
     return rows.map(
       ({
         address,
@@ -1141,6 +1466,11 @@ export class CommissionService {
       }) => ({
         ...rest,
         unpaid: Boolean(unpaid),
+        ranks: Object.fromEntries(
+          TYPE_ORDER.filter((type) => ranks[type].includes(rest.id)).map(
+            (type) => [type, ranks[type].indexOf(rest.id) + 1],
+          ),
+        ),
         travel: by.canAssign
           ? { address, latitude, longitude, hourlyRate, kmRate }
           : null,
@@ -1219,7 +1549,26 @@ export class CommissionService {
               lastname: row.employeeLastname ?? '',
             }
           : null,
+      // Filled in where it matters (addSuggestions)
+      suggested: null as AssignmentResponseDto['suggested'],
       amount: a.amount === null ? null : Number(a.amount),
+      priceBasis: a.priceBasis,
+      auto: [
+        ...stillFilled(a.agentFilled, {
+          title: a.title,
+          description: a.description,
+          periods: periodsKey(
+            periods
+              .filter((p) => p.assignmentId === a.id)
+              .map((p) => ({
+                startAt: fromDb(p.startAt),
+                endAt: fromDb(p.endAt),
+              })),
+          ),
+        }),
+        // Gone as soon as someone changes the price
+        ...(a.priceBasis && a.amount !== null ? ['amount'] : []),
+      ],
       fee: a.fee === null ? null : Number(a.fee),
       feeRate: a.feeRate === null ? null : Number(a.feeRate),
       travelPerDay: Boolean(a.travelPerDay),
@@ -1380,6 +1729,7 @@ export class CommissionService {
         assignment,
         lastEnd: max(assignmentPeriod.endAt),
         commissionTitle: commission.title,
+        category: commission.category,
         clientId: client.id,
         clientName: client.name,
         employeeName: user.name,
@@ -1408,7 +1758,10 @@ export class CommissionService {
         ...row,
         due: deliveryDay(
           fromDb(String(row.lastEnd)),
-          terms[row.assignment.type],
+          (row.category === 'other'
+            ? null
+            : terms.categories[row.category][row.assignment.type]) ??
+            terms[row.assignment.type],
         ),
       }))
       .filter((row) => row.due <= limit)
@@ -1448,24 +1801,32 @@ export class CommissionService {
       })
       .from(deliveryTerm)
       .limit(1);
-    return row ?? DEFAULT_TERMS;
+    return {
+      ...(row ?? DEFAULT_TERMS),
+      categories: await this.perCategory((one) => one?.deliveryDays ?? null),
+    };
   }
 
   async saveDeliveryTerms(dto: DeliveryTermsDto): Promise<DeliveryTermsDto> {
     const values = { photo: dto.photo, clips: dto.clips, video: dto.video };
-    const [row] = await this.db
-      .select({ id: deliveryTerm.id })
-      .from(deliveryTerm)
-      .limit(1);
-    if (row) {
-      await this.db
-        .update(deliveryTerm)
-        .set(values)
-        .where(eq(deliveryTerm.id, row.id));
-    } else {
-      await this.db.insert(deliveryTerm).values(values);
-    }
-    return values;
+    await this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select({ id: deliveryTerm.id })
+        .from(deliveryTerm)
+        .limit(1);
+      if (row) {
+        await tx
+          .update(deliveryTerm)
+          .set(values)
+          .where(eq(deliveryTerm.id, row.id));
+      } else {
+        await tx.insert(deliveryTerm).values(values);
+      }
+      await this.saveCategories(tx, (category, type) => ({
+        deliveryDays: dto.categories[category][type] ?? null,
+      }));
+    });
+    return this.deliveryTerms();
   }
 
   /**
@@ -1619,6 +1980,17 @@ async function insertAssignment(
   await insertStep(tx, id, input.status ?? 'planned', setBy);
   await dropFeeIfUnpaid(tx, id);
   return id;
+}
+
+/**
+ * Someone changed it before the agent was done with it: it's theirs now, and
+ * the agent leaves it alone.
+ */
+async function takeOver(tx: Tx, id: number) {
+  await tx
+    .update(commission)
+    .set({ agentStatus: null })
+    .where(and(eq(commission.id, id), eq(commission.agentStatus, 'pending')));
 }
 
 /**

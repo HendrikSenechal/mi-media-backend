@@ -24,6 +24,7 @@ import { LocationModule } from './location/location.module';
 import { CommissionModule } from './commission/commission.module';
 import { NotificationModule } from './notification/notification.module';
 import { SocialModule } from './social/social.module';
+import { CalendarModule } from './calendar/calendar.module';
 import { ContextModule } from './context/context.module';
 import { ReferenceModule } from './reference/reference.module';
 import { APP_GUARD } from '@nestjs/core';
@@ -57,6 +58,7 @@ import { RolesGuard } from './auth/guards/roles.guard';
     LocationModule,
     CommissionModule,
     SocialModule,
+    CalendarModule,
     ContextModule,
     ReferenceModule,
   ],

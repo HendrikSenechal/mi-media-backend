@@ -28,7 +28,7 @@ const VTIMEZONE = [
 ];
 
 const LABELS = {
-  type: { photo: 'Foto', video: 'Video', clips: 'Clips' },
+  type: { photo: 'Foto’s', video: 'Video', clips: 'Short-form' },
   category: {
     corporate: 'Corporate',
     event: 'Event',

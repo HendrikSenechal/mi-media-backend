@@ -11,6 +11,7 @@ import {
   MaxLength,
   ValidateNested,
 } from 'class-validator';
+import { type RequestSource } from '../drizzle/schema';
 import { CreateLocationDto } from '../location/location.dto';
 
 export class RequestEventDayDto {
@@ -147,6 +148,19 @@ export class CreateRequestDto {
 }
 
 /** What was sent, to look up from the commission that was made of it. */
+export class RequestSourceDto {
+  @ApiProperty({
+    enum: ['occasion', 'work', 'date', 'place', 'budget', 'details'],
+  })
+  about: RequestSource['about'];
+
+  @ApiProperty({ example: 12 })
+  start: number;
+
+  @ApiProperty({ example: 40 })
+  end: number;
+}
+
 export class RequestResponseDto {
   @ApiProperty()
   id: number;
@@ -180,6 +194,12 @@ export class RequestResponseDto {
 
   @ApiProperty({ type: [RequestEventDayDto] })
   eventDays: RequestEventDayDto[];
+
+  @ApiProperty({
+    type: [RequestSourceDto],
+    description: 'The passages of the message the commission was read from',
+  })
+  sources: RequestSourceDto[];
 
   @ApiProperty()
   createdAt: string;

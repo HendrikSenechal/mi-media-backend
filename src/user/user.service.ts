@@ -7,12 +7,19 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, eq, isNull, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, max, ne } from 'drizzle-orm';
 import {
   type DatabaseProvider,
   InjectDrizzle,
 } from '../drizzle/drizzle.provider';
-import { assignment, isGreyish, media, user } from '../drizzle/schema';
+import {
+  assignment,
+  type AssignmentType,
+  isGreyish,
+  media,
+  user,
+  userSkill,
+} from '../drizzle/schema';
 import { StorageService } from '../storage/storage.service';
 import { MediaRow } from '../media/media.service';
 import { ALLOWED_TYPES } from '../media/media.constants';
@@ -23,12 +30,15 @@ import {
   CreateUserRequestDto,
   ManagedUserResponseDto,
   PublicUserResponseDto,
+  RankingDto,
   UpdateManagedUserRequestDto,
   UpdateUserProfileRequestDto,
   UpdateUserSettingsRequestDto,
 } from './user.dto';
 import { Role } from '../common/enums';
 import { type Session } from '../types/auth';
+
+type Tx = Parameters<Parameters<DatabaseProvider['transaction']>[0]>[0];
 
 // The webapp sends a cropped square of at most a few hundred pixels
 export const MAX_AVATAR_SIZE = 2 * 1024 * 1024; // 2 MB
@@ -277,7 +287,83 @@ export class UserService {
       .leftJoin(media, eq(media.id, user.avatarMediaId))
       .orderBy(asc(user.name), asc(user.lastname));
 
-    return Promise.all(rows.map((row) => this.toManaged(row)));
+    const skills = await this.db.select().from(userSkill);
+    return Promise.all(
+      rows.map(async (row) => ({
+        ...(await this.toManaged(row)),
+        skills: skills
+          .filter((skill) => skill.userId === row.id)
+          .map((skill) => skill.type),
+      })),
+    );
+  }
+
+  /** Who does each kind of work, first in rank first. */
+  async ranking(): Promise<RankingDto> {
+    const rows = await this.db
+      .select()
+      .from(userSkill)
+      .orderBy(asc(userSkill.position), asc(userSkill.id));
+    const of = (type: AssignmentType) =>
+      rows.filter((row) => row.type === type).map((row) => row.userId);
+    return { photo: of('photo'), clips: of('clips'), video: of('video') };
+  }
+
+  /**
+   * The order for one kind of work. Whoever does it but isn't in the list
+   * (added in the meantime) comes last; others in the list are left out.
+   */
+  async saveRanking(
+    type: AssignmentType,
+    userIds: number[],
+  ): Promise<RankingDto> {
+    await this.db.transaction(async (tx) => {
+      const rows = await tx
+        .select()
+        .from(userSkill)
+        .where(eq(userSkill.type, type))
+        .orderBy(asc(userSkill.position), asc(userSkill.id))
+        .for('update');
+      const place = (id: number) => {
+        const at = userIds.indexOf(id);
+        return at < 0 ? userIds.length : at;
+      };
+      rows.sort((a, b) => place(a.userId) - place(b.userId));
+      for (const [index, row] of rows.entries()) {
+        await tx
+          .update(userSkill)
+          .set({ position: index + 1 })
+          .where(eq(userSkill.id, row.id));
+      }
+    });
+    return this.ranking();
+  }
+
+  // The kinds of work they do from now on; a new one starts last in rank
+  private async setSkills(tx: Tx, userId: number, skills: AssignmentType[]) {
+    const rows = await tx
+      .select()
+      .from(userSkill)
+      .where(eq(userSkill.userId, userId));
+    const gone = rows.filter((row) => !skills.includes(row.type));
+    if (gone.length) {
+      await tx.delete(userSkill).where(
+        inArray(
+          userSkill.id,
+          gone.map((row) => row.id),
+        ),
+      );
+    }
+    for (const type of new Set(skills)) {
+      if (rows.some((row) => row.type === type)) continue;
+      const [{ last }] = await tx
+        .select({ last: max(userSkill.position) })
+        .from(userSkill)
+        .where(eq(userSkill.type, type));
+      await tx
+        .insert(userSkill)
+        .values({ userId, type, position: (last ?? 0) + 1 });
+    }
   }
 
   async getManaged(id: number): Promise<ManagedUserResponseDto> {
@@ -294,9 +380,14 @@ export class UserService {
     if (!row) {
       throw new NotFoundException('No user with this id exists');
     }
+    const skills = await this.db
+      .select({ type: userSkill.type })
+      .from(userSkill)
+      .where(eq(userSkill.userId, id));
     return {
       ...(await this.getById(id)),
       ...row,
+      skills: skills.map((skill) => skill.type),
       active: Boolean(row.active),
       unpaid: Boolean(row.unpaid),
     };
@@ -315,21 +406,26 @@ export class UserService {
     await this.assertEmailFree(email);
     assertColour(dto.calendarColour);
 
-    const [{ id }] = await this.db
-      .insert(user)
-      .values({
-        email,
-        name: dto.name.trim(),
-        lastname: dto.lastname.trim(),
-        role: dto.role,
-        password: await this.authService.hashPassword(dto.password),
-        ...addressChanges(dto),
-        hourlyRate: dto.hourlyRate ?? null,
-        kmRate: dto.kmRate ?? null,
-        unpaid: dto.unpaid ? 1 : 0,
-        calendarColour: dto.calendarColour ?? null,
-      })
-      .$returningId();
+    const password = await this.authService.hashPassword(dto.password);
+    const id = await this.db.transaction(async (tx) => {
+      const [{ id }] = await tx
+        .insert(user)
+        .values({
+          email,
+          name: dto.name.trim(),
+          lastname: dto.lastname.trim(),
+          role: dto.role,
+          password,
+          ...addressChanges(dto),
+          hourlyRate: dto.hourlyRate ?? null,
+          kmRate: dto.kmRate ?? null,
+          unpaid: dto.unpaid ? 1 : 0,
+          calendarColour: dto.calendarColour ?? null,
+        })
+        .$returningId();
+      await this.setSkills(tx, id, dto.skills ?? []);
+      return id;
+    });
 
     return this.getManaged(id);
   }
@@ -393,6 +489,10 @@ export class UserService {
       await this.assertEmailFree(changes.email, id);
     }
 
+    if (dto.skills) {
+      const { skills } = dto;
+      await this.db.transaction((tx) => this.setSkills(tx, id, skills));
+    }
     if (Object.values(changes).some((value) => value !== undefined)) {
       await this.db.transaction(async (tx) => {
         await tx.update(user).set(changes).where(eq(user.id, id));

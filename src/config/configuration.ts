@@ -85,6 +85,10 @@ export default () => ({
     // Groq: translates, and writes (from the notes) when Gemini fails
     groqApiKey: process.env.GROQ_API_KEY || '',
     textModel: process.env.AI_TEXT_MODEL || 'openai/gpt-oss-120b',
+    // Claude: with a key it reads the requests from the website, the free
+    // ones only when it can't. Paid per request.
+    anthropicApiKey: process.env.ANTHROPIC_API_KEY || '',
+    claudeModel: process.env.AI_CLAUDE_MODEL || 'claude-opus-5-6',
   },
   // The content planner: the photo pipeline on the NAS (bachelor's project)
   // reads the planning context and puts suggested posts in the planner. It
@@ -159,6 +163,8 @@ export interface AiConfig {
   groqApiKey: string;
   visionModels: string[];
   textModel: string;
+  anthropicApiKey: string;
+  claudeModel: string;
 }
 
 export interface ContextConfig {

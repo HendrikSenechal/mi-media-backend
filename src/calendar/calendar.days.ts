@@ -1,30 +1,29 @@
-import { type Niche } from './context.constants';
+import { type Niche } from '../context/context.constants';
+import { type CalendarDayKind } from '../drizzle/schema';
 
 /**
  * The fixed calendar: Belgian and Flemish holidays, days and seasons that a
  * photographer's social media can use. Worked out per year, so it never
  * needs updating (Easter and the days that hang on it included).
  */
-export interface CalendarDay {
+export interface DayRule {
   key: string;
-  date: string;
+  on: (year: number) => Date;
   title: string;
   summary: string;
   relevance: number;
   niches: Niche[];
-  kind: 'holiday' | 'day' | 'season';
+  kind: CalendarDayKind;
 }
 
-type DayRule = Omit<CalendarDay, 'date' | 'key'> & {
-  key: string;
-  on: (year: number) => Date;
-};
+// What a job on a holiday costs until it's set per day, in percent
+export const HOLIDAY_PERCENTAGE = 150;
 
 const day = (year: number, month: number, date: number) =>
   new Date(Date.UTC(year, month - 1, date));
 const addDays = (date: Date, days: number) =>
   new Date(date.getTime() + days * 86_400_000);
-const iso = (date: Date) => date.toISOString().slice(0, 10);
+export const iso = (date: Date) => date.toISOString().slice(0, 10);
 
 // Easter Sunday (Gregorian, the anonymous algorithm)
 function easter(year: number): Date {
@@ -52,7 +51,7 @@ function nthWeekday(year: number, month: number, weekday: number, n: number) {
   return addDays(first, offset + (n - 1) * 7);
 }
 
-const RULES: DayRule[] = [
+export const RULES: DayRule[] = [
   {
     key: 'new-year',
     on: (y) => day(y, 1, 1),
@@ -86,9 +85,17 @@ const RULES: DayRule[] = [
     key: 'easter',
     on: (y) => easter(y),
     title: 'Pasen',
-    summary:
-      'Paasweekend en paasmaandag (feestdag): rustige week voor bedrijven, familiefeesten.',
+    summary: 'Paasweekend: rustige week voor bedrijven, familiefeesten.',
     relevance: 35,
+    niches: ['general'],
+    kind: 'holiday',
+  },
+  {
+    key: 'easter-monday',
+    on: (y) => addDays(easter(y), 1),
+    title: 'Paasmaandag',
+    summary: 'Feestdag, einde van het paasweekend.',
+    relevance: 15,
     niches: ['general'],
     kind: 'holiday',
   },
@@ -134,10 +141,18 @@ const RULES: DayRule[] = [
     key: 'pentecost',
     on: (y) => addDays(easter(y), 49),
     title: 'Pinksteren',
-    summary:
-      'Pinksterweekend met pinkstermaandag (feestdag): vaak festivals en feesten.',
+    summary: 'Pinksterweekend: vaak festivals en feesten.',
     relevance: 30,
     niches: ['event'],
+    kind: 'holiday',
+  },
+  {
+    key: 'pentecost-monday',
+    on: (y) => addDays(easter(y), 50),
+    title: 'Pinkstermaandag',
+    summary: 'Feestdag, einde van het pinksterweekend.',
+    relevance: 15,
+    niches: ['general'],
     kind: 'holiday',
   },
   {
@@ -294,19 +309,3 @@ const RULES: DayRule[] = [
     kind: 'day',
   },
 ];
-
-/** The fixed calendar's days from `from` to `to` (both included, 2027-06-01). */
-export function calendarDays(from: string, to: string): CalendarDay[] {
-  const first = Number(from.slice(0, 4));
-  const last = Number(to.slice(0, 4));
-  const days: CalendarDay[] = [];
-  for (let year = first; year <= last; year++) {
-    for (const { on, key, ...rule } of RULES) {
-      const date = iso(on(year));
-      if (date >= from && date <= to) {
-        days.push({ ...rule, key: `${key}-${year}`, date });
-      }
-    }
-  }
-  return days.sort((a, b) => a.date.localeCompare(b.date));
-}

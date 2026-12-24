@@ -8,6 +8,7 @@ import {
   commission,
   location,
   request,
+  type AgentStatus,
   type WorkCategory,
 } from '../drizzle/schema';
 import {
@@ -71,6 +72,8 @@ export async function storeRequest(
   dto: CreateRequestDto,
   // Sent with this client's own form link
   ownerId?: number,
+  // Pending: the agent works it out next
+  agentStatus?: AgentStatus,
 ): Promise<{ requestId: number; commissionId: number; clientId: number }> {
   const person = [dto.firstName, dto.surname]
     .map((name) => name?.trim())
@@ -117,6 +120,7 @@ export async function storeRequest(
       description: dto.message.trim(),
       category,
       status: 'new',
+      agentStatus: agentStatus ?? null,
       locationId: await locationOf(tx, dto),
     })
     .$returningId();

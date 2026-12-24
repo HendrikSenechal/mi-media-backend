@@ -38,7 +38,7 @@ import { text } from '../client/client.format';
 import { type ContextConfig, type ServerConfig } from '../config/configuration';
 import { ContextAgents } from './context.agents';
 import { ReferenceService } from '../reference/reference.service';
-import { calendarDays } from './context.calendar';
+import { CalendarService } from '../calendar/calendar.service';
 import {
   AGENT_SOURCES,
   type AgentSource,
@@ -123,6 +123,7 @@ export class ContextService implements OnApplicationBootstrap, OnModuleDestroy {
     @InjectDrizzle() private readonly db: DatabaseProvider,
     private readonly agents: ContextAgents,
     private readonly references: ReferenceService,
+    private readonly days: CalendarService,
   ) {
     this.config = configService.get<ContextConfig>('context')!;
   }
@@ -472,17 +473,25 @@ export class ContextService implements OnApplicationBootstrap, OnModuleDestroy {
   // ---- Calendar ----
 
   /**
-   * The fixed calendar from today on for `days` days, with the team's own
+   * The calendar of holidays and special days from today on for `days` days, with the team's own
    * dated items (yearly ones on their next date); undated own items first.
    */
   async calendar(days = 365): Promise<CalendarEntryDto[]> {
     const from = today();
     const to = addDays(from, days);
-    const fixed: CalendarEntryDto[] = calendarDays(from, to).map((entry) => ({
-      ...entry,
-      itemId: null,
-      yearly: true,
-    }));
+    const fixed: CalendarEntryDto[] = (await this.days.between(from, to)).map(
+      (entry) => ({
+        key: `${entry.key}-${entry.date.slice(0, 4)}`,
+        date: entry.date,
+        title: entry.title,
+        summary: entry.summary,
+        relevance: entry.relevance,
+        niches: entry.niches,
+        kind: entry.kind,
+        itemId: null,
+        yearly: entry.yearly,
+      }),
+    );
     const own = await this.db
       .select()
       .from(contextItem)

@@ -18,6 +18,9 @@ export class ExtractedJobDto {
   @ApiProperty({ type: String, nullable: true })
   title: string | null;
 
+  @ApiProperty({ type: String, nullable: true })
+  description: string | null;
+
   @ApiProperty({ type: [ExtractedPeriodDto] })
   periods: ExtractedPeriodDto[];
 

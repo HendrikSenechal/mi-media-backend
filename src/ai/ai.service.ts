@@ -8,6 +8,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createGroq } from '@ai-sdk/groq';
 import {
@@ -55,6 +56,10 @@ const TIMEOUT_MS = 10_000;
 
 // Reading screenshots into a commission: a longer answer (JSON) and more
 // time, since there's a lot to read
+// How long reading a text waits for a model that's over its limit: the free
+// ones allow little a minute, and say how many seconds to wait
+const MAX_WAIT_MS = 20_000;
+
 const READ_OPTIONS: CallOptions = {
   maxOutputTokens: 4096,
   timeoutMs: 30_000,
@@ -74,6 +79,10 @@ interface CallOptions {
   maxOutputTokens: number;
   timeoutMs: number;
   raw?: boolean;
+  // Think longer about it (gpt-oss)
+  thorough?: boolean;
+  // Over the limit for a moment: wait this long at most, then ask again
+  waitMs?: number;
 }
 const ALT_OPTIONS: CallOptions = {
   maxOutputTokens: MAX_OUTPUT_TOKENS,
@@ -87,6 +96,8 @@ interface Model {
   // Gemini 3 wants its default temperature; others are steadier lower
   temperature?: number;
   providerOptions: ProviderMetadata;
+  // Room and time of its own, instead of the call's
+  limits?: Pick<CallOptions, 'maxOutputTokens' | 'timeoutMs'>;
 }
 
 /**
@@ -104,6 +115,8 @@ export class AiService {
   private readonly config: AiConfig;
   private readonly writers: Model[];
   private readonly translator: Model | null;
+  // Reads the requests from the website when there's a key for it
+  private readonly claude: Model | null;
   // The screenshot readers: the alt text models, then the fallbacks
   private readonly readers: Model[];
   // How each model did on its last real request, for the status page
@@ -149,6 +162,18 @@ export class AiService {
           model: createGroq({ apiKey: config.groqApiKey })(config.textModel),
           temperature: 0.4,
           providerOptions: { groq: reasoningOptions(config.textModel) },
+        }
+      : null;
+
+    this.claude = config.anthropicApiKey
+      ? {
+          name: config.claudeModel,
+          model: createAnthropic({ apiKey: config.anthropicApiKey })(
+            config.claudeModel,
+          ),
+          providerOptions: { anthropic: { effort: 'medium' } },
+          // Its thinking counts as output
+          limits: { maxOutputTokens: 16_000, timeoutMs: 90_000 },
         }
       : null;
   }
@@ -258,24 +283,29 @@ export class AiService {
   }
 
   /**
-   * A text (a request from the website) read the same way: by Groq, then by
-   * the Gemini models. The answer as it is.
+   * A text (a request from the website) read the same way: by Claude when it
+   * has a key, then by Groq and the Gemini models. The answer as it is.
    */
-  async readText(system: string, prompt: string): Promise<string> {
+  async readText(
+    system: string,
+    prompt: string,
+    { thorough = false } = {},
+  ): Promise<string> {
     const models = [
+      ...(this.claude ? [this.claude] : []),
       ...(this.translator ? [this.translator] : []),
       ...this.readers,
     ];
     if (!models.length) {
       throw new ServiceUnavailableException(
-        'Reading a request needs GROQ_API_KEY or GEMINI_API_KEY',
+        'Reading a request needs ANTHROPIC_API_KEY, GROQ_API_KEY or GEMINI_API_KEY',
       );
     }
     const messages: ModelMessage[] = [{ role: 'user', content: prompt }];
     return this.firstAnswer(
       system,
       models.map((model) => [model, messages]),
-      READ_OPTIONS,
+      { ...READ_OPTIONS, thorough, waitMs: MAX_WAIT_MS },
     );
   }
 
@@ -424,7 +454,18 @@ export class AiService {
 
     for (const [model, messages] of attempts) {
       try {
-        const text = await this.complete(model, system, messages, options);
+        const text = await this.complete(
+          model,
+          system,
+          messages,
+          options,
+        ).catch(async (error: unknown) => {
+          const wait = waitFor(error);
+          if (wait === null || wait > (options.waitMs ?? 0)) throw error;
+          this.logger.log(`${model.name} is busy, again in ${wait} ms`);
+          await new Promise((resolve) => setTimeout(resolve, wait));
+          return this.complete(model, system, messages, options);
+        });
         this.logger.log(`Answered by ${model.name}`);
         this.lastUse.set(model.name, {
           status: 'ok',
@@ -453,27 +494,48 @@ export class AiService {
   }
 
   private async complete(
-    { name, model, temperature, providerOptions }: Model,
+    { name, model, temperature, providerOptions, limits }: Model,
     system: string,
     messages: ModelMessage[],
-    { maxOutputTokens, timeoutMs, raw }: CallOptions,
+    options: CallOptions,
   ): Promise<string> {
-    const { text } = await generateText({
+    const { maxOutputTokens, timeoutMs, raw, thorough } = {
+      ...options,
+      ...limits,
+    };
+    const { text, usage } = await generateText({
       model,
       system,
       messages,
       maxOutputTokens,
       temperature,
-      providerOptions,
+      providerOptions:
+        thorough && name.startsWith('openai/gpt-oss')
+          ? { groq: { reasoningEffort: 'medium' } }
+          : providerOptions,
       // The next model is the retry
       maxRetries: 0,
       abortSignal: AbortSignal.timeout(timeoutMs),
     });
 
+    // Paid by the token: what it took
+    if (name === this.claude?.name) {
+      this.logger.log(
+        `${name} used ${usage.inputTokens} in, ${usage.outputTokens} out`,
+      );
+    }
+
     const clean = raw ? text.trim() : cleanUp(text);
     if (!clean) throw new Error(`${name} gave an empty answer`);
     return clean;
   }
+}
+
+// How long a model over its limit asks to wait; null for another error
+function waitFor(error: unknown): number | null {
+  if (!APICallError.isInstance(error) || error.statusCode !== 429) return null;
+  const seconds = Number(error.responseHeaders?.['retry-after']);
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 + 500 : null;
 }
 
 function assertLanguage(language: string): AltLanguage {

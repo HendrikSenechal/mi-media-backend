@@ -41,11 +41,13 @@ import {
   CreateCommissionDto,
   DashboardResponseDto,
   DeliveryListDto,
+  AskEmployeeDto,
   DeliveryTermsDto,
   DoubleBookingListDto,
   EmployeeOptionListDto,
   OwedListDto,
   PayFeesDto,
+  StandardRatesDto,
   UpdateAssignmentDto,
   UpdateCommissionDto,
 } from './commission.dto';
@@ -270,6 +272,42 @@ export class CommissionController {
     return this.commissionService.saveDeliveryTerms(dto);
   }
 
+  @ApiResponse({
+    status: 200,
+    description:
+      'What a job of each kind costs when there are no earlier ones to go by',
+    type: StandardRatesDto,
+  })
+  @Roles(Role.ADMINISTRATOR)
+  @Get('standard-rates')
+  standardRates(): Promise<StandardRatesDto> {
+    return this.commissionService.standardRates();
+  }
+
+  @ApiResponse({ status: 200, type: StandardRatesDto })
+  @Roles(Role.ADMINISTRATOR)
+  @Put('standard-rates')
+  saveStandardRates(@Body() dto: StandardRatesDto): Promise<StandardRatesDto> {
+    return this.commissionService.saveStandardRates(dto);
+  }
+
+  @ApiResponse({
+    status: 200,
+    description:
+      'Someone put on a job nobody is on yet, and asked (administrators and managers)',
+    type: AssignmentResponseDto,
+  })
+  @ApiResponse({ status: 409, description: 'Someone is on it already' })
+  @HttpCode(HttpStatus.OK)
+  @Post('assignments/:id/ask')
+  ask(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: AskEmployeeDto,
+    @CurrentUser() current: Session,
+  ): Promise<AssignmentResponseDto> {
+    return this.commissionService.ask(id, dto.employeeId, actor(current));
+  }
+
   // Declared before GET :id, so "employees" isn't parsed as an id
   @ApiResponse({
     status: 200,
@@ -360,8 +398,9 @@ export class CommissionController {
   update(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateCommissionDto,
+    @CurrentUser() current: Session,
   ): Promise<CommissionResponseDto> {
-    return this.commissionService.update(id, dto);
+    return this.commissionService.update(id, dto, actor(current));
   }
 
   @ApiResponse({ status: 204, description: 'Deleted, with its assignments' })

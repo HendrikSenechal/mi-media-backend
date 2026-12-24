@@ -83,6 +83,27 @@ export const user = mysqlTable('user', {
   calendarColour: varchar('CALENDAR_COLOUR', { length: 20 }),
 });
 
+// What kinds of work someone can do, and their rank in each: position 1 is
+// asked first. No row for a kind: they don't do it.
+export const userSkill = mysqlTable(
+  'user_skill',
+  {
+    id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+    userId: bigint('USER_ID', { mode: 'number' })
+      .notNull()
+      .references(() => user.id, {
+        onDelete: 'cascade',
+        onUpdate: 'restrict',
+      }),
+    type: varchar('TYPE', { length: 10 }).$type<AssignmentType>().notNull(),
+    position: int('POSITION').notNull(),
+  },
+  (table) => [
+    unique('idx_user_skill_user_type').on(table.userId, table.type),
+    index('idx_user_skill_type').on(table.type, table.position),
+  ],
+);
+
 export const media = mysqlTable(
   'media',
   {
@@ -277,6 +298,8 @@ export const request = mysqlTable(
     billingAddress: varchar('BILLING_ADDRESS', { length: 500 }),
     location: varchar('LOCATION', { length: 500 }),
     eventDays: json('EVENT_DAYS').$type<RequestEventDay[]>(),
+    // Where in the message the agent found what it filled in
+    sources: json('SOURCES').$type<RequestSource[]>(),
     // The website page it was sent from, and its language
     page: varchar('PAGE', { length: 255 }),
     language: varchar('LANGUAGE', { length: 2 }),
@@ -362,7 +385,59 @@ export type AssignmentStatus =
   | 'cancelled';
 export type WorkCategory =
   'corporate' | 'event' | 'wedding' | 'nightlife' | 'other';
+// clips: "Short-form" on the screens, all short videos; video is long-form
 export type AssignmentType = 'photo' | 'video' | 'clips';
+
+// The agent that works out a commission from a website request: waiting for
+// it, done, or given up on (then it stays as the form filled it in). None
+// for other commissions, and once someone changes it before the agent did
+export type AgentStatus = 'pending' | 'done' | 'failed';
+// A passage of a request's message, by its place in it, and what was read
+// from it
+export type RequestSource = {
+  about: 'occasion' | 'work' | 'date' | 'place' | 'budget' | 'details';
+  start: number;
+  end: number;
+};
+
+// The values the agent filled in; null for what the form or a person gave
+export type CommissionFilled = {
+  title: string | null;
+  description?: string | null;
+  category: WorkCategory | null;
+  location: number | null;
+};
+export type AssignmentFilled = {
+  title: string | null;
+  description: string | null;
+  periods: string | null;
+};
+
+// What the agent has to say beside what it filled in
+export interface AgentReport {
+  // What is unclear or still to be asked
+  notes: string | null;
+  // Extra work worth offering this client
+  upsell: {
+    type: AssignmentType;
+    title: string;
+    reason: string;
+    amount: number | null;
+  }[];
+}
+
+// Where a price the agent filled in comes from
+export interface PriceBasis {
+  // Earlier jobs of the same kind, or the standard rates
+  source: 'history' | 'rates';
+  // How many earlier jobs it was weighed against
+  jobs: number;
+  // Why this price, in one sentence
+  reason: string | null;
+  // What holidays make of it, in percent (100: nothing), and which ones
+  percentage: number;
+  holidays: { title: string; percentage: number }[];
+}
 
 // A client's commission, holding one or more assignments
 export const commission = mysqlTable(
@@ -395,6 +470,11 @@ export const commission = mysqlTable(
       () => location.id,
       { onDelete: 'set null', onUpdate: 'restrict' },
     ),
+    // The agent that works out a request, and what it reports
+    agentStatus: varchar('AGENT_STATUS', { length: 10 }).$type<AgentStatus>(),
+    agentReport: json('AGENT_REPORT').$type<AgentReport>(),
+    // What it filled in itself, to show which values are still its own
+    agentFilled: json('AGENT_FILLED').$type<CommissionFilled>(),
     createdBy: bigint('CREATED_BY', { mode: 'number' }).references(
       () => user.id,
       { onDelete: 'set null', onUpdate: 'restrict' },
@@ -461,6 +541,10 @@ export const assignment = mysqlTable(
     ),
     // A price for this assignment on its own (optional)
     amount: decimal('AMOUNT', { precision: 10, scale: 2, mode: 'number' }),
+    // How the agent got to that price; gone once someone changes it
+    priceBasis: json('PRICE_BASIS').$type<PriceBasis>(),
+    // What else the agent filled in, to show which values are still its own
+    agentFilled: json('AGENT_FILLED').$type<AssignmentFilled>(),
     // What the one doing it gets for it (a subcontractor's fee), and when
     // that was paid to them
     fee: decimal('FEE', { precision: 10, scale: 2, mode: 'number' }),
@@ -582,6 +666,62 @@ export const deliveryTerm = mysqlTable('delivery_term', {
     .defaultNow()
     .onUpdateNow()
     .notNull(),
+});
+
+// What a job of each kind costs the client when there's no earlier one to go
+// by: an amount per job plus one per hour, either may be empty. The hours up
+// to MAX_HOURS are in the amount per job, only those above it count
+export const standardRate = mysqlTable('standard_rate', {
+  type: varchar('TYPE', { length: 10 })
+    .$type<AssignmentType>()
+    .notNull()
+    .primaryKey(),
+  perJob: decimal('PER_JOB', { precision: 10, scale: 2, mode: 'number' }),
+  maxHours: decimal('MAX_HOURS', { precision: 5, scale: 2, mode: 'number' }),
+  perHour: decimal('PER_HOUR', { precision: 10, scale: 2, mode: 'number' }),
+});
+
+// Where one category of work (weddings, events…) goes its own way per kind of
+// job: its own rate and its own delivery term. What's empty follows the
+// general ones above
+export const categorySetting = mysqlTable(
+  'category_setting',
+  {
+    id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+    category: varchar('CATEGORY', { length: 20 })
+      .$type<WorkCategory>()
+      .notNull(),
+    type: varchar('TYPE', { length: 10 }).$type<AssignmentType>().notNull(),
+    perJob: decimal('PER_JOB', { precision: 10, scale: 2, mode: 'number' }),
+    maxHours: decimal('MAX_HOURS', { precision: 5, scale: 2, mode: 'number' }),
+    perHour: decimal('PER_HOUR', { precision: 10, scale: 2, mode: 'number' }),
+    deliveryDays: int('DELIVERY_DAYS'),
+  },
+  (table) => [
+    unique('idx_category_setting_category_type').on(table.category, table.type),
+  ],
+);
+
+export type CalendarDayKind = 'holiday' | 'day' | 'season';
+
+// The calendar of holidays and special days. The fixed ones are worked out in
+// code; one of those only has a row (with its RULE_KEY) once it was changed
+// or removed. The others are the team's own, on DATE.
+export const calendarDay = mysqlTable('calendar_day', {
+  id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+  ruleKey: varchar('RULE_KEY', { length: 40 }).unique('idx_calendar_day_rule'),
+  // An own day: its (first) date, and whether it comes back every year
+  date: varchar('DATE', { length: 10 }),
+  yearly: tinyint('YEARLY').default(1).notNull(),
+  title: varchar('TITLE', { length: 255 }).notNull(),
+  summary: text('SUMMARY'),
+  kind: varchar('KIND', { length: 10 }).$type<CalendarDayKind>().notNull(),
+  // How much it matters for social media (0-100)
+  relevance: int('RELEVANCE').default(50).notNull(),
+  // What a job on that day costs, in percent of the normal price
+  percentage: int('PERCENTAGE').default(100).notNull(),
+  // A fixed day that was removed
+  hidden: tinyint('HIDDEN').default(0).notNull(),
 });
 
 // What happened that's for a user: a job they're asked to do, someone's

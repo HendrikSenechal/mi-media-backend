@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  ParseEnumPipe,
   ParseIntPipe,
   Post,
   ParseFilePipe,
@@ -15,6 +16,7 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import { type AssignmentType } from '../drizzle/schema';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
@@ -30,6 +32,8 @@ import {
   CreateUserRequestDto,
   ManagedUserResponseDto,
   PublicUserResponseDto,
+  RankingDto,
+  SaveRankingDto,
   SetUserPasswordRequestDto,
   UpdateManagedUserRequestDto,
   UpdateUserProfileRequestDto,
@@ -42,6 +46,12 @@ import { type Session } from '../types/auth';
 import { ParseUserIdPipe } from '../auth/pipes/parseUserId.pipe';
 import { CurrentUser } from '../auth/decorators/currentUser.decorator';
 import { CheckUserAccessGuard } from '../auth/guards/userAccess.guard';
+
+const TYPES: Record<AssignmentType, AssignmentType> = {
+  photo: 'photo',
+  video: 'video',
+  clips: 'clips',
+};
 
 @ApiTags('Users')
 @ApiBearerAuth()
@@ -140,6 +150,33 @@ export class UserController {
   @Roles(Role.ADMINISTRATOR, Role.MANAGER)
   async getAll(): Promise<UserListResponseDto> {
     return { items: await this.userService.getAll() };
+  }
+
+  // Declared before the :id routes
+  @ApiResponse({
+    status: 200,
+    description: 'Who does each kind of work, first in rank first',
+    type: RankingDto,
+  })
+  @Get('ranking')
+  @Roles(Role.ADMINISTRATOR, Role.MANAGER)
+  ranking(): Promise<RankingDto> {
+    return this.userService.ranking();
+  }
+
+  @ApiResponse({
+    status: 200,
+    description: 'The new order for one kind of work',
+    type: RankingDto,
+  })
+  @ApiParam({ name: 'type', enum: TYPES })
+  @Put('ranking/:type')
+  @Roles(Role.ADMINISTRATOR, Role.MANAGER)
+  saveRanking(
+    @Param('type', new ParseEnumPipe(TYPES)) type: AssignmentType,
+    @Body() dto: SaveRankingDto,
+  ): Promise<RankingDto> {
+    return this.userService.saveRanking(type, dto.userIds);
   }
 
   @ApiResponse({

@@ -24,6 +24,7 @@ import {
   request,
   socialPost,
   user,
+  userSkill,
   type AssignmentStatus,
   type CommissionStatus,
   type RequestEventDay,
@@ -1362,6 +1363,18 @@ async function main() {
   }
   // You do photos too, so not every job is someone else's
   if (admin) doers.photo.unshift(admin.id);
+  // What each of them can do, in this order of rank
+  await db.delete(userSkill);
+  for (const type of ['photo', 'video', 'clips'] as const) {
+    if (!doers[type].length) continue;
+    await db.insert(userSkill).values(
+      doers[type].map((userId, index) => ({
+        userId,
+        type,
+        position: index + 1,
+      })),
+    );
+  }
   const turns: Record<string, number> = { photo: 0, video: 0, clips: 0 };
   // The next one in line for this kind of work
   const doerOf = (type: 'photo' | 'video' | 'clips') => {

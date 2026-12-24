@@ -32,6 +32,7 @@
     "db:variants:dev": "nest build && env-cmd -f .env.dev node dist/scripts/generate-variants.js"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "3.0.150",
     "@ai-sdk/google": "^3.0.138",
     "@ai-sdk/groq": "^3.0.79",
     "@aws-sdk/client-s3": "^3.1152.0",

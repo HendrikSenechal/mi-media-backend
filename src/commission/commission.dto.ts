@@ -5,6 +5,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsDefined,
   IsIn,
   IsInt,
   IsNumber,
@@ -18,6 +19,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import {
+  type AgentStatus,
   type AssignmentResponse,
   type AssignmentStatus,
   type AssignmentType,
@@ -53,6 +55,12 @@ export const CATEGORIES: WorkCategory[] = [
   'nightlife',
   'other',
 ];
+// The ones that can have their own rates and delivery terms: 'other' always
+// follows the general ones
+export type OwnCategory = Exclude<WorkCategory, 'other'>;
+export const OWN_CATEGORIES = CATEGORIES.filter(
+  (category): category is OwnCategory => category !== 'other',
+);
 export const ASSIGNMENT_TYPES: AssignmentType[] = ['photo', 'video', 'clips'];
 
 // The production steps per kind of work, in order (photos get no colour
@@ -322,6 +330,168 @@ export class DeclinedDto {
   at: string;
 }
 
+export class PassedEmployeeDto {
+  @ApiProperty()
+  name: string;
+
+  @ApiProperty({ enum: ['busy', 'declined'] })
+  reason: 'busy' | 'declined';
+}
+
+/** Who to ask for a job: the highest in rank for it who is free then. */
+export class SuggestedEmployeeDto extends EmployeeDto {
+  @ApiProperty({
+    type: [PassedEmployeeDto],
+    description: "Those with a higher rank, and why they aren't suggested",
+  })
+  passed: PassedEmployeeDto[];
+}
+
+export class HolidayPriceDto {
+  @ApiProperty({ example: 'Kerstmis' })
+  title: string;
+
+  @ApiProperty({ example: 150 })
+  percentage: number;
+}
+
+/** Where a price the agent filled in comes from. */
+export class PriceBasisDto {
+  @ApiProperty({
+    enum: ['history', 'rates'],
+    description: 'Earlier jobs of the same kind, or the standard rates',
+  })
+  source: 'history' | 'rates';
+
+  @ApiProperty({ example: 6, description: 'How many earlier jobs' })
+  jobs: number;
+
+  @ApiProperty({ nullable: true, type: String })
+  reason: string | null;
+
+  @ApiProperty({ example: 150, description: 'What holidays make of it' })
+  percentage: number;
+
+  @ApiProperty({ type: [HolidayPriceDto] })
+  holidays: HolidayPriceDto[];
+}
+
+export class UpsellDto {
+  @ApiProperty({ enum: ASSIGNMENT_TYPES })
+  type: AssignmentType;
+
+  @ApiProperty({ example: 'Aftermovie' })
+  title: string;
+
+  @ApiProperty()
+  reason: string;
+
+  @ApiProperty({ nullable: true, type: Number, example: 650 })
+  amount: number | null;
+}
+
+/** The agent that works out a website request, and what it has to say. */
+export class CommissionAgentDto {
+  @ApiProperty({ enum: ['pending', 'done', 'failed'] })
+  status: AgentStatus;
+
+  @ApiProperty({ nullable: true, type: String })
+  notes: string | null;
+
+  @ApiProperty({ type: [UpsellDto] })
+  upsell: UpsellDto[];
+}
+
+export class AskEmployeeDto {
+  @ApiProperty({ example: 4 })
+  @IsInt()
+  employeeId: number;
+}
+
+/**
+ * What a job costs without earlier ones to go by: per job plus per hour,
+ * where the amount per job covers the first `maxHours`.
+ */
+export class StandardRateDto {
+  @ApiProperty({ nullable: true, type: Number, example: 150 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(99999)
+  perJob: number | null;
+
+  @ApiProperty({ nullable: true, type: Number, example: 4 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(999)
+  maxHours: number | null;
+
+  @ApiProperty({ nullable: true, type: Number, example: 95 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(99999)
+  perHour: number | null;
+}
+
+/** A rate for each kind of job. */
+export class RateSetDto {
+  @ApiProperty({ type: StandardRateDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => StandardRateDto)
+  photo: StandardRateDto;
+
+  @ApiProperty({ type: StandardRateDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => StandardRateDto)
+  clips: StandardRateDto;
+
+  @ApiProperty({ type: StandardRateDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => StandardRateDto)
+  video: StandardRateDto;
+}
+
+/** Per category its own rates; a kind of job left empty follows the general one. */
+export class CategoryRatesDto {
+  @ApiProperty({ type: RateSetDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => RateSetDto)
+  corporate: RateSetDto;
+
+  @ApiProperty({ type: RateSetDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => RateSetDto)
+  event: RateSetDto;
+
+  @ApiProperty({ type: RateSetDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => RateSetDto)
+  wedding: RateSetDto;
+
+  @ApiProperty({ type: RateSetDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => RateSetDto)
+  nightlife: RateSetDto;
+}
+
+/** The general rates, and those of the categories that have their own. */
+export class StandardRatesDto extends RateSetDto {
+  @ApiProperty({ type: CategoryRatesDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => CategoryRatesDto)
+  categories: CategoryRatesDto;
+}
+
 export class AssignmentResponseDto {
   @ApiProperty()
   id: number;
@@ -353,8 +523,31 @@ export class AssignmentResponseDto {
   @ApiProperty({ nullable: true, type: EmployeeDto })
   employee: EmployeeDto | null;
 
+  @ApiProperty({
+    nullable: true,
+    type: SuggestedEmployeeDto,
+    description:
+      'Who to ask, while nobody is on it; asked by itself once the commission is confirmed',
+  })
+  suggested: SuggestedEmployeeDto | null;
+
   @ApiProperty({ nullable: true, type: Number })
   amount: number | null;
+
+  @ApiProperty({
+    nullable: true,
+    type: PriceBasisDto,
+    description: 'Where the price comes from, when the agent set it',
+  })
+  priceBasis: PriceBasisDto | null;
+
+  @ApiProperty({
+    type: [String],
+    example: ['title', 'amount'],
+    description:
+      'Which of title, description, amount and periods still are as the agent filled them in; none once the client confirmed',
+  })
+  auto: string[];
 
   @ApiProperty({
     nullable: true,
@@ -502,6 +695,21 @@ export class CommissionResponseDto extends CommissionSummaryDto {
   @ApiProperty()
   updatedAt: string;
 
+  @ApiProperty({
+    nullable: true,
+    type: CommissionAgentDto,
+    description: 'Only for one that came in through the website',
+  })
+  agent: CommissionAgentDto | null;
+
+  @ApiProperty({
+    type: [String],
+    example: ['title', 'category'],
+    description:
+      'Which of title, description, category and location still are as the agent filled them in; none once the client confirmed',
+  })
+  auto: string[];
+
   @ApiProperty({ type: [AssignmentResponseDto] })
   assignments: AssignmentResponseDto[];
 }
@@ -562,6 +770,12 @@ export class EmployeeOptionDto {
     description: 'Works without pay: their jobs carry no fee',
   })
   unpaid: boolean;
+
+  @ApiProperty({
+    example: { photo: 1, clips: 3 },
+    description: 'Their rank in each kind of work they do; 1 is asked first',
+  })
+  ranks: Partial<Record<AssignmentType, number>>;
 
   @ApiProperty({
     nullable: true,
@@ -927,7 +1141,60 @@ export class DoubleBookingListDto {
 
 // ---- Deliveries ----
 
-/** Days from a job's last day until it's to be delivered, per kind of work. */
+/** A category's own delivery terms; what's empty follows the general one. */
+export class TermSetDto {
+  @ApiProperty({ nullable: true, type: Number, example: 14 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(365)
+  photo: number | null;
+
+  @ApiProperty({ nullable: true, type: Number, example: 14 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(365)
+  clips: number | null;
+
+  @ApiProperty({ nullable: true, type: Number, example: 14 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(365)
+  video: number | null;
+}
+
+export class CategoryTermsDto {
+  @ApiProperty({ type: TermSetDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => TermSetDto)
+  corporate: TermSetDto;
+
+  @ApiProperty({ type: TermSetDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => TermSetDto)
+  event: TermSetDto;
+
+  @ApiProperty({ type: TermSetDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => TermSetDto)
+  wedding: TermSetDto;
+
+  @ApiProperty({ type: TermSetDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => TermSetDto)
+  nightlife: TermSetDto;
+}
+
+/**
+ * Days from a job's last day until it's to be delivered, per kind of work:
+ * in general, and for the categories that have their own.
+ */
 export class DeliveryTermsDto {
   @ApiProperty({ example: 3 })
   @IsInt()
@@ -946,6 +1213,12 @@ export class DeliveryTermsDto {
   @Min(0)
   @Max(365)
   video: number;
+
+  @ApiProperty({ type: CategoryTermsDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => CategoryTermsDto)
+  categories: CategoryTermsDto;
 }
 
 export class DeliveryDto {

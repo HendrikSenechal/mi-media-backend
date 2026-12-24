@@ -15,6 +15,7 @@ import {
   RequestFormPrefillDto,
   RequestResponseDto,
 } from './request.dto';
+import { CommissionAgentService } from '../commission/commission-agent.service';
 import { storeRequest } from './request.store';
 
 // The public form: at most this many requests per visitor per window
@@ -27,16 +28,25 @@ export class RequestService {
   // Recent requests per visitor (IP), in memory only, never stored
   private readonly recent = new Map<string, number[]>();
 
-  constructor(@InjectDrizzle() private readonly db: DatabaseProvider) {}
+  constructor(
+    @InjectDrizzle() private readonly db: DatabaseProvider,
+    private readonly agent: CommissionAgentService,
+  ) {}
 
-  /** A new request from the website, a commission straight away. */
+  /**
+   * A new request from the website, a commission straight away; the agent
+   * works it out in the background, so the visitor never waits for it.
+   */
   async create(dto: CreateRequestDto, visitor: string): Promise<void> {
     this.assertNotTooMany(visitor);
     // From a client's own link: theirs
     const owner = dto.clientToken
       ? await this.clientOfToken(dto.clientToken)
       : undefined;
-    await this.db.transaction((tx) => storeRequest(tx, dto, owner?.id));
+    const { commissionId } = await this.db.transaction((tx) =>
+      storeRequest(tx, dto, owner?.id, 'pending'),
+    );
+    this.agent.start(commissionId);
   }
 
   private async clientOfToken(token: string) {
@@ -88,12 +98,17 @@ export class RequestService {
         billingAddress: request.billingAddress,
         location: request.location,
         eventDays: request.eventDays,
+        sources: request.sources,
         createdAt: request.createdAt,
       })
       .from(request)
       .where(eq(request.id, id));
     if (!row) throw new NotFoundException('No request with this id exists');
-    return { ...row, eventDays: row.eventDays ?? [] };
+    return {
+      ...row,
+      eventDays: row.eventDays ?? [],
+      sources: row.sources ?? [],
+    };
   }
 
   private assertNotTooMany(visitor: string) {

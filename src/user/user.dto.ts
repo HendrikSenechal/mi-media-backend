@@ -1,8 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
 import {
+  IsArray,
   IsBoolean,
   IsEmail,
   IsEnum,
+  IsIn,
+  IsInt,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -15,7 +18,7 @@ import {
 } from 'class-validator';
 import { ColorMode, Role, Theme } from '../common/enums';
 
-import { CALENDAR_COLOUR } from '../drizzle/schema';
+import { type AssignmentType, CALENDAR_COLOUR } from '../drizzle/schema';
 
 export class PublicUserResponseDto {
   @ApiProperty({ example: 1 })
@@ -175,6 +178,32 @@ export class ManagedUserResponseDto extends PublicUserResponseDto {
       'Their colour in the calendars (hex); empty: given automatically',
   })
   calendarColour: string | null;
+
+  @ApiProperty({
+    enum: ['photo', 'video', 'clips'],
+    isArray: true,
+    description: 'The kinds of work they can do',
+  })
+  skills: AssignmentType[];
+}
+
+/** Who does each kind of work (user ids), first in rank first. */
+export class RankingDto {
+  @ApiProperty({ type: [Number], example: [1, 21, 24] })
+  photo: number[];
+
+  @ApiProperty({ type: [Number] })
+  clips: number[];
+
+  @ApiProperty({ type: [Number] })
+  video: number[];
+}
+
+export class SaveRankingDto {
+  @ApiProperty({ type: [Number], example: [1, 21, 24] })
+  @IsArray()
+  @IsInt({ each: true })
+  userIds: number[];
 }
 
 export class UserListResponseDto {
@@ -269,6 +298,17 @@ export class CreateUserRequestDto {
     message: 'calendarColour must be a hex colour like #0b8043',
   })
   calendarColour?: string | null;
+
+  @ApiProperty({
+    required: false,
+    enum: ['photo', 'video', 'clips'],
+    isArray: true,
+    description: 'The kinds of work they can do',
+  })
+  @IsOptional()
+  @IsArray()
+  @IsIn(['photo', 'video', 'clips'], { each: true })
+  skills?: AssignmentType[];
 }
 
 export class UpdateManagedUserRequestDto {
@@ -361,6 +401,17 @@ export class UpdateManagedUserRequestDto {
     message: 'calendarColour must be a hex colour like #0b8043',
   })
   calendarColour?: string | null;
+
+  @ApiProperty({
+    required: false,
+    enum: ['photo', 'video', 'clips'],
+    isArray: true,
+    description: 'The kinds of work they can do',
+  })
+  @IsOptional()
+  @IsArray()
+  @IsIn(['photo', 'video', 'clips'], { each: true })
+  skills?: AssignmentType[];
 }
 
 export class SetUserPasswordRequestDto {

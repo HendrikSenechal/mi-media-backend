@@ -309,6 +309,20 @@
       "when": 1798050194748,
       "tag": "0043_drop_fiscal_quarter",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "5",
+      "when": 1798051677856,
+      "tag": "0044_delivery_terms",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "5",
+      "when": 1798052005567,
+      "tag": "0045_commission_payment_statuses",
+      "breakpoints": true
     }
   ]
 }

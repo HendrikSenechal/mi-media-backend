@@ -1,22 +1,17 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, PickType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
   IsEmail,
   IsIn,
-  IsInt,
   IsOptional,
   IsString,
   Length,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
-
-// converted: turned into a commission (only by converting, not by hand)
-export const REQUEST_STATUSES = ['new', 'handled', 'converted'] as const;
-export type RequestStatus = (typeof REQUEST_STATUSES)[number];
-const SETTABLE_STATUSES = ['new', 'handled'] as const;
+import { CreateLocationDto } from '../location/location.dto';
 
 export class RequestEventDayDto {
   @ApiProperty({ example: '2026-10-03T14:30' })
@@ -30,6 +25,19 @@ export class RequestEventDayDto {
   @MaxLength(20)
   end?: string;
 }
+
+/** A place picked from Google's suggestions, next to its address as text. */
+export class RequestPlaceDto extends PickType(CreateLocationDto, [
+  'name',
+  'street',
+  'houseNumber',
+  'postalCode',
+  'city',
+  'country',
+  'latitude',
+  'longitude',
+  'googlePlaceId',
+] as const) {}
 
 /** What the website's contact form sends (the same fields as the email). */
 export class CreateRequestDto {
@@ -84,6 +92,26 @@ export class CreateRequestDto {
   @MaxLength(500)
   location?: string;
 
+  @ApiProperty({
+    required: false,
+    type: RequestPlaceDto,
+    description: 'The billing address, when it was picked from the suggestions',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => RequestPlaceDto)
+  billingPlace?: RequestPlaceDto;
+
+  @ApiProperty({
+    required: false,
+    type: RequestPlaceDto,
+    description: 'The location, when it was picked from the suggestions',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => RequestPlaceDto)
+  locationPlace?: RequestPlaceDto;
+
   @ApiProperty({ required: false, type: [RequestEventDayDto] })
   @IsOptional()
   @IsArray()
@@ -118,60 +146,10 @@ export class CreateRequestDto {
   website?: string;
 }
 
-export class UpdateRequestDto {
-  @ApiProperty({ required: false, enum: SETTABLE_STATUSES })
-  @IsOptional()
-  @IsIn(SETTABLE_STATUSES)
-  status?: (typeof SETTABLE_STATUSES)[number];
-
-  @ApiProperty({
-    required: false,
-    nullable: true,
-    example: 3,
-    description: 'Link to this client; null unlinks',
-  })
-  @IsOptional()
-  @IsInt()
-  clientId?: number | null;
-}
-
-export class RequestClientDto {
-  @ApiProperty({ example: 3 })
-  id: number;
-
-  @ApiProperty({ example: 'Bakkerij Janssens' })
-  name: string;
-}
-
-export class RequestSuggestionDto {
-  @ApiProperty({ example: 3 })
-  id: number;
-
-  @ApiProperty({ example: 'Bakkerij Janssens' })
-  name: string;
-
-  @ApiProperty({ enum: ['company', 'private'] })
-  type: 'company' | 'private';
-
-  @ApiProperty({ nullable: true, type: String })
-  city: string | null;
-
-  @ApiProperty({
-    enum: ['vat', 'email'],
-    description: 'A company by VAT number, a private client by email',
-  })
-  matchedBy: 'vat' | 'email';
-}
-
+/** What was sent, to look up from the commission that was made of it. */
 export class RequestResponseDto {
   @ApiProperty()
   id: number;
-
-  @ApiProperty({ enum: ['booking', 'question'] })
-  type: 'booking' | 'question';
-
-  @ApiProperty({ enum: REQUEST_STATUSES })
-  status: RequestStatus;
 
   @ApiProperty()
   firstName: string;
@@ -194,9 +172,6 @@ export class RequestResponseDto {
   @ApiProperty({ nullable: true, type: String })
   vatNumber: string | null;
 
-  @ApiProperty({ nullable: true, type: String, example: 'BE0123456749' })
-  vatNormalized: string | null;
-
   @ApiProperty({ nullable: true, type: String })
   billingAddress: string | null;
 
@@ -206,50 +181,8 @@ export class RequestResponseDto {
   @ApiProperty({ type: [RequestEventDayDto] })
   eventDays: RequestEventDayDto[];
 
-  @ApiProperty({ nullable: true, type: String })
-  page: string | null;
-
-  @ApiProperty({ nullable: true, type: String })
-  language: string | null;
-
-  @ApiProperty({ nullable: true, type: RequestClientDto })
-  client: RequestClientDto | null;
-
-  @ApiProperty({
-    nullable: true,
-    type: RequestClientDto,
-    description: 'The commission it was converted to',
-  })
-  commission: { id: number; title: string } | null;
-
-  @ApiProperty({ nullable: true, enum: ['vat', 'email', 'manual'] })
-  linkedBy: 'vat' | 'email' | 'manual' | 'link' | null;
-
-  @ApiProperty({
-    type: [RequestSuggestionDto],
-    description:
-      'Clients it may belong to, while it has none (only on a single request)',
-  })
-  suggestions: RequestSuggestionDto[];
-
   @ApiProperty()
   createdAt: string;
-
-  @ApiProperty()
-  updatedAt: string;
-}
-
-export class RequestListResponseDto {
-  @ApiProperty({ type: [RequestResponseDto] })
-  items: RequestResponseDto[];
-
-  @ApiProperty({ example: 57, description: 'All matches, over every page' })
-  total: number;
-}
-
-export class RequestCountResponseDto {
-  @ApiProperty({ example: 2, description: 'Requests with status new' })
-  new: number;
 }
 
 /** A client's details for their form link: step 1 filled in. */

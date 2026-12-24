@@ -3,7 +3,6 @@ import {
   IsBoolean,
   IsEmail,
   IsIn,
-  IsInt,
   IsNumber,
   IsOptional,
   IsString,
@@ -124,15 +123,6 @@ export class CreateClientRequestDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
-
-  @ApiProperty({
-    required: false,
-    example: 12,
-    description: 'Made from this website request: link it to the new client',
-  })
-  @IsOptional()
-  @IsInt()
-  requestId?: number;
 }
 
 export class UpdateClientRequestDto extends PartialType(
@@ -221,37 +211,6 @@ export class ClientListResponseDto {
 
   @ApiProperty({ example: 57, description: 'All matches, over every page' })
   total: number;
-}
-
-export class AddressSuggestionDto {
-  @ApiProperty({ example: 'Veldstraat 12, 9000 Gent' })
-  label: string;
-
-  @ApiProperty({ nullable: true, type: String })
-  street: string | null;
-
-  @ApiProperty({ nullable: true, type: String })
-  houseNumber: string | null;
-
-  @ApiProperty({ nullable: true, type: String })
-  postalCode: string | null;
-
-  @ApiProperty({ nullable: true, type: String })
-  city: string | null;
-
-  @ApiProperty({ example: 'BE' })
-  country: string;
-
-  @ApiProperty()
-  latitude: number;
-
-  @ApiProperty()
-  longitude: number;
-}
-
-export class AddressSearchResponseDto {
-  @ApiProperty({ type: [AddressSuggestionDto] })
-  items: AddressSuggestionDto[];
 }
 
 /** The token in a client's own form link (/aanvraag/<token>). */

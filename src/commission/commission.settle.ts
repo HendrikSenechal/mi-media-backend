@@ -4,9 +4,9 @@ import { assignment, commission, user } from '../drizzle/schema';
 
 type Tx = Parameters<Parameters<DatabaseProvider['transaction']>[0]>[0];
 
-// The client has paid, and nobody is still owed a fee: the same fees as on
+// Nobody is still owed a fee: the same fees as on
 // the list of what's owed (CommissionService.owed)
-const settled = sql`(${commission.paidAt} IS NOT NULL AND NOT EXISTS (
+const settled = sql`(NOT EXISTS (
   SELECT 1 FROM ${assignment}
   INNER JOIN ${user} ON ${user.id} = ${assignment.employeeId}
   WHERE ${assignment.commissionId} = ${commission.id}
@@ -17,19 +17,19 @@ const settled = sql`(${commission.paidAt} IS NOT NULL AND NOT EXISTS (
 ))`;
 
 /**
- * A delivered commission is done once the client and everyone who worked on
- * it are paid, and only delivered again when that's no longer so. Delivered
- * itself is set by hand. Every commission, or only `id`; to call after
- * anything that changes a status, a payment or a fee.
+ * A commission the client has paid is done once everyone who worked on it is
+ * paid too, and only paid again when that's no longer so. Paid itself is set
+ * by hand. Every commission, or only `id`; to call after anything that
+ * changes a status or a fee.
  */
 export async function settleCommissions(tx: Tx, id?: number): Promise<void> {
   const only = id === undefined ? sql`` : sql` AND ${commission.id} = ${id}`;
   await tx
     .update(commission)
     .set({ status: 'done' })
-    .where(sql`${commission.status} = 'delivered' AND ${settled}${only}`);
+    .where(sql`${commission.status} = 'paid' AND ${settled}${only}`);
   await tx
     .update(commission)
-    .set({ status: 'delivered' })
+    .set({ status: 'paid' })
     .where(sql`${commission.status} = 'done' AND NOT ${settled}${only}`);
 }

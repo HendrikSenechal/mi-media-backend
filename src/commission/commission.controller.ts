@@ -10,6 +10,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Put,
   Query,
   UploadedFiles,
   UseInterceptors,
@@ -25,7 +26,11 @@ import {
 } from '@nestjs/swagger';
 import { CommissionExtractService } from './commission-extract.service';
 import { ExtractedCommissionDto } from './commission-extract.dto';
-import { type Actor, CommissionService } from './commission.service';
+import {
+  type Actor,
+  COMMISSION_SORTS,
+  CommissionService,
+} from './commission.service';
 import {
   AssignmentInputDto,
   AssignmentResponseDto,
@@ -36,6 +41,7 @@ import {
   CreateCommissionDto,
   DashboardResponseDto,
   DeliveryListDto,
+  DeliveryTermsDto,
   DoubleBookingListDto,
   EmployeeOptionListDto,
   OwedListDto,
@@ -89,6 +95,13 @@ export class CommissionController {
     example: '21,22',
     description: 'Only commissions with a job for one of these people (ids)',
   })
+  @ApiQuery({
+    name: 'sort',
+    required: false,
+    enum: COMMISSION_SORTS,
+    description:
+      'By day (upcoming first, then past), or by status and then by day; without it, the newest made first',
+  })
   @ApiPageQuery()
   @Get()
   async getAll(
@@ -97,6 +110,7 @@ export class CommissionController {
     @Query('clientId') clientId?: string,
     @Query('employees') employees?: string,
     @Query('near') near?: string,
+    @Query('sort') sort?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ): Promise<CommissionListResponseDto> {
@@ -112,6 +126,7 @@ export class CommissionController {
         .filter((id) => /^\d+$/.test(id))
         .map(Number),
       near: near && /^\d{4}-\d{2}-\d{2}$/.test(near) ? near : undefined,
+      sort: COMMISSION_SORTS.find((value) => value === sort),
       slice: pageSlice(page, limit),
     });
   }
@@ -132,11 +147,7 @@ export class CommissionController {
     if (!from || !to || !day.test(from) || !day.test(to) || to < from) {
       throw new BadRequestException('from and to are days, from first');
     }
-    const [items, requests] = await Promise.all([
-      this.commissionService.calendar(from, to),
-      this.commissionService.calendarRequests(from, to),
-    ]);
-    return { items, requests };
+    return { items: await this.commissionService.calendar(from, to) };
   }
 
   // Every signed-in role; the figures only for those running the business
@@ -235,6 +246,28 @@ export class CommissionController {
       throw new BadRequestException('within is a number of days, 0 to 365');
     }
     return { items: await this.commissionService.deliveries(days) };
+  }
+
+  @ApiResponse({
+    status: 200,
+    description:
+      "Days from a job's last day until it's to be delivered, per kind of work",
+    type: DeliveryTermsDto,
+  })
+  @Get('delivery-terms')
+  deliveryTerms(): Promise<DeliveryTermsDto> {
+    return this.commissionService.deliveryTerms();
+  }
+
+  @ApiResponse({
+    status: 200,
+    description: 'The delivery terms, saved',
+    type: DeliveryTermsDto,
+  })
+  @Roles(Role.ADMINISTRATOR)
+  @Put('delivery-terms')
+  saveDeliveryTerms(@Body() dto: DeliveryTermsDto): Promise<DeliveryTermsDto> {
+    return this.commissionService.saveDeliveryTerms(dto);
   }
 
   // Declared before GET :id, so "employees" isn't parsed as an id

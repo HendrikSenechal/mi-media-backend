@@ -250,9 +250,8 @@ export interface RequestEventDay {
   end?: string;
 }
 
-// Requests from the website's contact form, kept next to the email. Linked to
-// a client by hand; a company with the same VAT number or a private client
-// with the same email is suggested.
+// Requests from the website's contact form, kept next to the email: what was
+// sent, for the commission that's made of it straight away.
 export const request = mysqlTable(
   'request',
   {
@@ -339,15 +338,17 @@ export const location = mysqlTable(
 );
 
 // The agreement with the client: new (no offer sent yet), an offer
-// (declined or confirmed), delivered (set by hand once the client has the
-// files), done by itself once the client and the employees are paid, or
-// cancelled
+// (declined or confirmed), delivered once the client has the files, invoiced
+// and paid by the client (all set by hand), done by itself once the employees
+// are paid too, or cancelled
 export type CommissionStatus =
   | 'new'
   | 'offer'
   | 'declined'
   | 'confirmed'
   | 'delivered'
+  | 'invoiced'
+  | 'paid'
   | 'done'
   | 'cancelled';
 // How far an assignment's production is (its track and trace), or cancelled
@@ -374,7 +375,7 @@ export const commission = mysqlTable(
         onDelete: 'restrict',
         onUpdate: 'restrict',
       }),
-    // The website request it was made from (that request is then converted)
+    // The website request it was made from
     requestId: bigint('REQUEST_ID', { mode: 'number' }).references(
       () => request.id,
       { onDelete: 'set null', onUpdate: 'restrict' },
@@ -394,12 +395,6 @@ export const commission = mysqlTable(
       () => location.id,
       { onDelete: 'set null', onUpdate: 'restrict' },
     ),
-    // The payment, apart from the production: invoiced, then paid. The
-    // invoice itself is made in the accountant's software; this is its number
-    // there, to find it back.
-    invoiceNumber: varchar('INVOICE_NUMBER', { length: 50 }),
-    invoicedAt: datetime('INVOICED_AT', { mode: 'string' }),
-    paidAt: datetime('PAID_AT', { mode: 'string' }),
     createdBy: bigint('CREATED_BY', { mode: 'number' }).references(
       () => user.id,
       { onDelete: 'set null', onUpdate: 'restrict' },
@@ -481,8 +476,6 @@ export const assignment = mysqlTable(
     // A job of several days: there and back every day, or one trip (they stay)
     travelPerDay: tinyint('TRAVEL_PER_DAY').default(1).notNull(),
     feePaidAt: datetime('FEE_PAID_AT', { mode: 'string' }),
-    // The delivery agreed with the client: the last day
-    deliveryDue: date('DELIVERY_DUE', { mode: 'string' }),
     createdAt: timestamp('CREATED_AT', { mode: 'string' })
       .defaultNow()
       .notNull(),
@@ -494,7 +487,6 @@ export const assignment = mysqlTable(
   (table) => [
     index('idx_assignment_commission').on(table.commissionId),
     index('idx_assignment_employee').on(table.employeeId),
-    index('idx_assignment_delivery').on(table.deliveryDue),
   ],
 );
 
@@ -573,6 +565,19 @@ export const bacoSetting = mysqlTable('baco_setting', {
   id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
   resetHour: tinyint('RESET_HOUR').default(8).notNull(),
   price: decimal('PRICE', { precision: 8, scale: 2, mode: 'number' }),
+  updatedAt: timestamp('UPDATED_AT', { mode: 'string' })
+    .defaultNow()
+    .onUpdateNow()
+    .notNull(),
+});
+
+// How many days after its last day a job is to be delivered, per kind of work
+// (one row; without it the defaults)
+export const deliveryTerm = mysqlTable('delivery_term', {
+  id: bigint('ID', { mode: 'number' }).autoincrement().notNull().primaryKey(),
+  photo: int('PHOTO_DAYS').default(3).notNull(),
+  clips: int('CLIPS_DAYS').default(7).notNull(),
+  video: int('VIDEO_DAYS').default(21).notNull(),
   updatedAt: timestamp('UPDATED_AT', { mode: 'string' })
     .defaultNow()
     .onUpdateNow()

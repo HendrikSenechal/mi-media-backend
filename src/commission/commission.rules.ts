@@ -3,6 +3,15 @@
 // "2027-06-12T14:00"; days are "2027-06-12".
 import { type AssignmentStatus } from '../drizzle/schema';
 
+/** "2027-06-12T14:00" as the database takes it. */
+export const toDb = (value: string) => `${value.replace('T', ' ')}:00`;
+
+/** Now, in local time, as the database takes it. */
+export const localNow = () =>
+  new Date()
+    .toLocaleString('sv-SE', { timeZone: 'Europe/Brussels' })
+    .slice(0, 19);
+
 /** Days from one day to another: 2027-07-08 -> 2027-07-10 is 2, the other way -2. */
 export function daysBetween(from: string, to: string): number {
   const day = (value: string) => Date.parse(`${value}T00:00:00Z`);
@@ -17,16 +26,12 @@ export function addDays(day: string, days: number): string {
 }
 
 /**
- * Whether a delivery deadline fits the job: not before its first day (a job
- * can't be delivered before it's shot). Fine without a deadline or days.
+ * The day a job is to be delivered: `term` days after its last day (one
+ * ending at midnight ended the day before).
  */
-export function deliveryFits(
-  deliveryDue: string | null | undefined,
-  periods: { startAt: string }[],
-): boolean {
-  if (!deliveryDue || !periods.length) return true;
-  const first = periods.map((p) => p.startAt.slice(0, 10)).sort()[0];
-  return deliveryDue >= first;
+export function deliveryDay(lastEnd: string, term: number): string {
+  const day = lastEnd.slice(0, 10);
+  return addDays(day, lastEnd.slice(11, 16) === '00:00' ? term - 1 : term);
 }
 
 // Sums of money, rounded to cents (fees are stored with two decimals)
@@ -112,6 +117,14 @@ export function owedPerPerson(jobs: OwedJob[], now: string) {
 // "2026-10-03T14:30": a requested day's start or end as the form keeps it
 const LOCAL_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 
+// A day and time that exist: not the 31st of February
+const exists = (value: string) => {
+  const time = new Date(`${value}:00Z`);
+  return (
+    !Number.isNaN(time.getTime()) && time.toISOString().slice(0, 16) === value
+  );
+};
+
 /** "2027-06-12T14:00" plus `hours`, as a local time again. */
 function addHours(value: string, hours: number) {
   const time = new Date(`${value}:00Z`);
@@ -129,8 +142,9 @@ export function requestedPeriod(day: {
 }): { startAt: string; endAt: string } | null {
   if (!day?.start || !LOCAL_TIME.test(day.start)) return null;
   const startAt = day.start.slice(0, 16);
+  if (!exists(startAt)) return null;
   let endAt =
-    day.end && LOCAL_TIME.test(day.end)
+    day.end && LOCAL_TIME.test(day.end) && exists(day.end.slice(0, 16))
       ? day.end.slice(0, 16)
       : addHours(startAt, 4);
   if (endAt <= startAt) endAt = addHours(endAt, 24);

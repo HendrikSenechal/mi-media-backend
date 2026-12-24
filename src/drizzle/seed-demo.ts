@@ -1,5 +1,5 @@
 // Demo clients, website requests, locations, commissions and a team of
-// accounts for the webapp (Klanten, Aanvragen, Commissies, Gebruikers):
+// accounts for the webapp (Klanten, Commissies, Gebruikers):
 // pnpm db:seed:demo:dev
 //
 // Only for a development database (its name must end in -dev). Run it again
@@ -13,6 +13,7 @@ import * as argon2 from 'argon2';
 import { and, eq, inArray, isNull, like, notInArray, or } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/mysql2';
 import * as mysql from 'mysql2/promise';
+import * as schema from './schema';
 import {
   assignment,
   assignmentPeriod,
@@ -29,6 +30,8 @@ import {
 } from './schema';
 import { Role } from '../common/enums';
 import { ASSIGNMENT_STEPS } from '../commission/commission.dto';
+import { type CreateRequestDto } from '../request/request.dto';
+import { storeRequest } from '../request/request.store';
 
 const DEMO_MARK = 'Testdata.';
 
@@ -263,10 +266,14 @@ const CLIENTS: ClientSeed[] = [
   },
 ];
 
-type RequestSeed = Omit<typeof request.$inferInsert, 'clientId'> & {
+type RequestSeed = Omit<CreateRequestDto, 'surname'> & {
+  surname: string;
+  // Whose it is; without one the sender becomes a client
   client?: string;
-  // Named, to convert it into a commission below
+  // Named, for a commission below that was made of it; the others become a
+  // commission by themselves, as when they're sent from the website
   key?: string;
+  createdAt: string;
 };
 
 const vat = (number: string) => `BE${number}`;
@@ -280,9 +287,6 @@ const day = (offset: number, start: string, end: string): RequestEventDay => ({
 const REQUESTS: RequestSeed[] = [
   {
     client: 'kaai',
-    linkedBy: 'vat',
-    type: 'booking',
-    status: 'new',
     firstName: 'Pieter',
     surname: 'Verbeke',
     email: 'pieter@example.com',
@@ -291,36 +295,16 @@ const REQUESTS: RequestSeed[] = [
       'Dag Mirco, ons personeelsfeest valt dit jaar op een vrijdag. Kan je de hele avond fotograferen, met een paar groepsfoto’s aan het begin?',
     companyName: 'Brouwerij De Kaai',
     vatNumber: `BE ${ofClient('kaai').enterpriseNumber!.replace(/(\d{4})(\d{3})(\d{3})/, '$1.$2.$3')}`,
-    vatNormalized: vat(ofClient('kaai').enterpriseNumber!),
     billingAddress: 'Graslei 7, 9000 Gent',
     location: 'Graslei 7, Gent',
     eventDays: [day(40, '19:00', '01:00')],
     page: '/nl/foto/event',
-    language: 'nl',
+    lang: 'nl',
     createdAt: daysAgo(1, 8, 42),
-  },
-  {
-    client: 'kaai',
-    linkedBy: 'vat',
-    type: 'question',
-    status: 'handled',
-    firstName: 'Pieter',
-    surname: 'Verbeke',
-    email: 'pieter@example.com',
-    message: 'Hebben jullie ook een fotobooth die we kunnen huren?',
-    companyName: 'Brouwerij De Kaai',
-    vatNumber: vat(ofClient('kaai').enterpriseNumber!),
-    vatNormalized: vat(ofClient('kaai').enterpriseNumber!),
-    page: '/nl/contact',
-    language: 'nl',
-    createdAt: daysAgo(48, 13, 5),
   },
   {
     key: 'leiezicht-congres',
     client: 'leiezicht',
-    linkedBy: 'vat',
-    type: 'booking',
-    status: 'new',
     firstName: 'An',
     surname: 'De Smet',
     email: 'an.desmet@example.com',
@@ -329,49 +313,15 @@ const REQUESTS: RequestSeed[] = [
       'Voor ons tweedaags congres zoeken we een fotograaf voor sprekers, zalen en netwerkmomenten. Graag een offerte voor beide dagen.',
     companyName: 'Congrescentrum Leiezicht',
     vatNumber: vat(ofClient('leiezicht').enterpriseNumber!),
-    vatNormalized: vat(ofClient('leiezicht').enterpriseNumber!),
     billingAddress: 'Groeningekaai 12, 8500 Kortrijk',
     location: 'Groeningekaai 12, Kortrijk',
     eventDays: [day(55, '08:30', '17:30'), day(56, '08:30', '16:00')],
     page: '/nl/foto/event',
-    language: 'nl',
+    lang: 'nl',
     createdAt: daysAgo(2, 15, 18),
   },
   {
-    client: 'noord',
-    linkedBy: 'email',
-    type: 'booking',
-    status: 'handled',
-    firstName: 'Jonas',
-    surname: 'Peeters',
-    email: 'jonas@studionoord.example.com',
-    message:
-      'We organiseren een productlancering voor een klant in Antwerpen. Foto en een korte aftermovie, is dat mogelijk?',
-    location: 'Londenstraat 35, Antwerpen',
-    eventDays: [day(21, '18:00', '23:00')],
-    page: '/en/foto/event',
-    language: 'en',
-    createdAt: daysAgo(12, 9, 30),
-  },
-  {
-    client: 'arkadia',
-    linkedBy: 'manual',
-    type: 'question',
-    status: 'handled',
-    firstName: 'Marie',
-    surname: 'Vandamme',
-    email: 'marie.vandamme@example.com',
-    message:
-      'Wij zoeken een fotograaf voor nieuwe sfeerbeelden van ons hotel en restaurant. Werken jullie ook in Brugge?',
-    page: '/nl/contact',
-    language: 'nl',
-    createdAt: daysAgo(30, 11, 0),
-  },
-  {
     client: 'techwave',
-    linkedBy: 'vat',
-    type: 'booking',
-    status: 'new',
     firstName: 'Sofie',
     surname: 'Janssens',
     email: 'sofie@example.com',
@@ -380,20 +330,16 @@ const REQUESTS: RequestSeed[] = [
       'Lancering van ons nieuwe platform met 150 gasten. Graag foto’s van de keynote, de demo’s en de receptie.',
     companyName: 'Techwave',
     vatNumber: vat(ofClient('techwave').enterpriseNumber!),
-    vatNormalized: vat(ofClient('techwave').enterpriseNumber!),
     billingAddress: 'Bondgenotenlaan 120, 3000 Leuven',
     location: 'Ladeuzeplein, Leuven',
     eventDays: [day(70, '14:00', '22:00')],
     page: '/nl/foto/event',
-    language: 'nl',
+    lang: 'nl',
     createdAt: daysAgo(0, 7, 55),
   },
   {
     key: 'maes-huwelijk',
     client: 'maes',
-    linkedBy: 'email',
-    type: 'booking',
-    status: 'new',
     firstName: 'Lotte',
     surname: 'Maes',
     email: 'lotte.maes@example.com',
@@ -403,28 +349,11 @@ const REQUESTS: RequestSeed[] = [
     location: 'Kasteel van Laarne',
     eventDays: [day(240, '13:00', '23:59')],
     page: '/nl/foto/wedding',
-    language: 'nl',
+    lang: 'nl',
     createdAt: daysAgo(3, 20, 12),
   },
   {
-    client: 'maes',
-    linkedBy: 'email',
-    type: 'question',
-    status: 'handled',
-    firstName: 'Lotte',
-    surname: 'Maes',
-    email: 'lotte.maes@example.com',
-    message:
-      'Kunnen we ook een kennismakingsgesprek plannen voor we vastleggen?',
-    page: '/nl/foto/wedding',
-    language: 'nl',
-    createdAt: daysAgo(20, 19, 40),
-  },
-  {
     client: 'volta',
-    linkedBy: 'vat',
-    type: 'booking',
-    status: 'new',
     firstName: 'Milan',
     surname: 'Dewulf',
     email: 'milan@example.com',
@@ -432,17 +361,14 @@ const REQUESTS: RequestSeed[] = [
       'Clubnacht met een internationale dj. Foto’s van de dansvloer en de line-up, van 23u tot 3u.',
     companyName: 'Club Volta',
     vatNumber: vat(ofClient('volta').enterpriseNumber!),
-    vatNormalized: vat(ofClient('volta').enterpriseNumber!),
     location: 'Gent',
     eventDays: [day(9, '23:00', '03:00')],
     page: '/nl/foto/nightlife',
-    language: 'nl',
+    lang: 'nl',
     createdAt: daysAgo(5, 16, 25),
   },
-  // No client yet: "Klant aanmaken" or link one by hand
+  // Not a client yet: added with the request
   {
-    type: 'booking',
-    status: 'new',
     firstName: 'Ruben',
     surname: 'Vermeulen',
     email: 'ruben.vermeulen@example.com',
@@ -451,29 +377,24 @@ const REQUESTS: RequestSeed[] = [
       'Ons bedrijf viert 25 jaar en we zoeken een fotograaf voor de jubileumavond. Ongeveer 200 gasten.',
     companyName: 'Vermeulen Bouw',
     vatNumber: `BE ${enterprise('04789012').replace(/(\d{4})(\d{3})(\d{3})/, '$1.$2.$3')}`,
-    vatNormalized: vat(enterprise('04789012')),
     billingAddress: 'Industrieweg 25, 9032 Gent',
     location: 'Gent',
     eventDays: [day(90, '18:30', '00:30')],
     page: '/nl/foto/event',
-    language: 'nl',
+    lang: 'nl',
     createdAt: daysAgo(0, 9, 10),
   },
   {
-    type: 'question',
-    status: 'new',
     firstName: 'Emma',
     surname: 'Wouters',
     email: 'emma.wouters@example.com',
     message:
       'Wat kost een fotoshoot van een uur voor een portret van ons gezin?',
     page: '/nl/contact',
-    language: 'nl',
+    lang: 'nl',
     createdAt: daysAgo(1, 18, 2),
   },
   {
-    type: 'booking',
-    status: 'new',
     firstName: 'Liam',
     surname: 'Jacobs',
     email: 'liam.jacobs@example.com',
@@ -483,19 +404,8 @@ const REQUESTS: RequestSeed[] = [
     location: 'Sint-Pietersabdij, Gent',
     eventDays: [day(280, '11:00', '23:00')],
     page: '/en/foto/wedding',
-    language: 'en',
+    lang: 'en',
     createdAt: daysAgo(4, 21, 33),
-  },
-  {
-    type: 'question',
-    status: 'handled',
-    firstName: 'Nina',
-    surname: 'Aerts',
-    email: 'nina.aerts@example.com',
-    message: 'Kunnen jullie ook bij een festival de backstage fotograferen?',
-    page: '/nl/foto/nightlife',
-    language: 'nl',
-    createdAt: daysAgo(35, 10, 15),
   },
 ];
 
@@ -597,11 +507,10 @@ type AssignmentSeed = {
   // for you (the administrator)
   employee?: string;
   amount?: number;
-  // What they get for it, and its delivery: `days` from now
+  // What they get for it
   fee?: number;
   // Mileage allowance, apart from the fee
   travelFee?: number;
-  deliveryDue?: number;
   periods: PeriodSeed[];
 };
 type CommissionSeed = {
@@ -792,7 +701,6 @@ COMMISSIONS.push(
         employee: 'Arjen',
         amount: 640,
         fee: 220,
-        deliveryDue: -1,
         periods: [{ start: [-4, '19:00'], end: [-3, '01:00'] }],
       },
     ],
@@ -812,7 +720,6 @@ COMMISSIONS.push(
         employee: 'Arjen',
         amount: 560,
         fee: 180,
-        deliveryDue: 7,
         periods: [{ start: [4, '16:00'], end: [4, '22:00'] }],
       },
       {
@@ -843,7 +750,6 @@ COMMISSIONS.push(
         employee: 'Mirco',
         amount: 1100,
         fee: 450,
-        deliveryDue: 34,
         periods: [{ start: [6, '11:00'], end: [6, '23:30'] }],
       },
     ],
@@ -1007,7 +913,6 @@ COMMISSIONS.push(
         status: 'edited',
         employee: 'me',
         amount: 480,
-        deliveryDue: 4,
         periods: [{ start: [-5, '20:00'], end: [-4, '00:30'] }],
       },
     ],
@@ -1028,7 +933,6 @@ COMMISSIONS.push(
         status: 'planned',
         employee: 'me',
         amount: 520,
-        deliveryDue: 22,
         periods: [{ start: [18, '17:30'], end: [18, '21:30'] }],
       },
       {
@@ -1060,7 +964,6 @@ COMMISSIONS.push(
         status: 'planned',
         employee: 'me',
         amount: 640,
-        deliveryDue: 7,
         periods: [{ start: [25, '18:00'], end: [25, '22:00'] }],
       },
       {
@@ -1073,7 +976,6 @@ COMMISSIONS.push(
         amount: 950,
         fee: 380,
         travelFee: 7.3,
-        deliveryDue: 14,
         periods: [{ start: [25, '17:30'], end: [25, '22:30'] }],
       },
       {
@@ -1141,7 +1043,6 @@ COMMISSIONS.push(
         employee: 'Julie',
         amount: 650,
         fee: 320,
-        deliveryDue: 30,
         periods: [{ start: [33, '10:30'], end: [33, '13:30'] }],
       },
     ],
@@ -1183,7 +1084,6 @@ COMMISSIONS.push(
         status: 'planned',
         employee: 'me',
         amount: 1450,
-        deliveryDue: 60,
         periods: [{ start: [27, '10:00'], end: [27, '23:59'] }],
       },
     ],
@@ -1209,12 +1109,9 @@ COMMISSIONS.push(
   },
 );
 
-// New booking requests around this month, one per kind of page, no
-// commission yet: on the calendar as requests
+// New booking requests around this month, one per kind of page
 REQUESTS.push(
   {
-    type: 'booking',
-    status: 'new',
     firstName: 'Hanne',
     surname: 'Dubois',
     email: 'hanne.dubois@example.com',
@@ -1222,24 +1119,20 @@ REQUESTS.push(
     companyName: 'Bakkerij Dubois',
     eventDays: [day(3, '18:00', '23:00')],
     page: '/nl/foto/event',
-    language: 'nl',
+    lang: 'nl',
     createdAt: daysAgo(0, 9, 15),
   },
   {
-    type: 'booking',
-    status: 'new',
     firstName: 'Lisa',
     surname: 'Mertens',
     email: 'lisa.mertens@example.com',
     message: 'Wij trouwen in een kleine kring en zoeken een fotograaf.',
     eventDays: [day(10, '12:00', '23:00')],
     page: '/nl/foto/wedding',
-    language: 'nl',
+    lang: 'nl',
     createdAt: daysAgo(1, 11, 15),
   },
   {
-    type: 'booking',
-    status: 'new',
     firstName: 'Ines',
     surname: 'Aerts',
     email: 'ines.aerts@example.com',
@@ -1247,7 +1140,7 @@ REQUESTS.push(
     companyName: 'Club Nova',
     eventDays: [day(15, '22:00', '03:00')],
     page: '/nl/foto/nightlife',
-    language: 'nl',
+    lang: 'nl',
     createdAt: daysAgo(2, 13, 15),
   },
 );
@@ -1378,7 +1271,7 @@ function homeOf(name: string) {
 async function main() {
   const connection = await mysql.createConnection({ uri: url, timezone: 'Z' });
   await connection.query("SET time_zone = '+00:00'");
-  const db = drizzle({ client: connection });
+  const db = drizzle({ client: connection, mode: 'default', schema });
 
   const adminEmail = process.env.SEED_ADMIN_EMAIL;
   const [admin] = adminEmail
@@ -1489,20 +1382,6 @@ async function main() {
     ids[key] = id;
   }
 
-  const requestIds: Record<string, number> = {};
-  for (const { client: key, key: requestKey, ...values } of REQUESTS) {
-    const [{ id }] = await db
-      .insert(request)
-      .values({
-        ...values,
-        clientId: key ? ids[key] : null,
-        linkedBy: key ? values.linkedBy : null,
-        updatedAt: values.createdAt,
-      })
-      .$returningId();
-    if (requestKey) requestIds[requestKey] = id;
-  }
-
   const locationIds: Record<string, number> = {};
   for (const { key, notes, ...values } of LOCATIONS) {
     const [{ id }] = await db
@@ -1510,6 +1389,33 @@ async function main() {
       .values({ ...values, notes: notes ? `${DEMO_MARK} ${notes}` : DEMO_MARK })
       .$returningId();
     locationIds[key] = id;
+  }
+
+  const requestIds: Record<string, number> = {};
+  for (const { client: key, key: requestKey, createdAt, ...dto } of REQUESTS) {
+    const made = await db.transaction((tx) =>
+      storeRequest(tx, dto, key ? ids[key] : undefined),
+    );
+    // Its own commission comes below
+    if (requestKey) {
+      requestIds[requestKey] = made.requestId;
+      await db.delete(commission).where(eq(commission.id, made.commissionId));
+    } else {
+      await db
+        .update(commission)
+        .set({ createdAt })
+        .where(eq(commission.id, made.commissionId));
+    }
+    await db
+      .update(request)
+      .set({ createdAt, updatedAt: createdAt })
+      .where(eq(request.id, made.requestId));
+    if (!key) {
+      await db
+        .update(client)
+        .set({ notes: DEMO_MARK })
+        .where(eq(client.id, made.clientId));
+    }
   }
 
   let staffed = 0;
@@ -1528,13 +1434,6 @@ async function main() {
         createdBy: admin?.id ?? null,
       })
       .$returningId();
-    if (requestId) {
-      await db
-        .update(request)
-        .set({ status: 'converted' })
-        .where(eq(request.id, requestId));
-    }
-
     for (const a of seed.assignments) {
       const employeeId = a.employee
         ? a.employee === 'me'
@@ -1565,10 +1464,6 @@ async function main() {
           amount: a.amount ?? null,
           fee: a.fee ?? null,
           travelFee: a.travelFee ?? null,
-          deliveryDue:
-            a.deliveryDue === undefined
-              ? null
-              : inDays(a.deliveryDue, '00:00').slice(0, 10),
         })
         .$returningId();
       await db.insert(assignmentPeriod).values(
@@ -1606,7 +1501,7 @@ async function main() {
   );
 
   console.log(
-    `Demo data in ${database}: ${TEAM.length} accounts, ${CLIENTS.length} clients, ${REQUESTS.length} requests (${REQUESTS.filter((r) => !r.client).length} without a client), ${LOCATIONS.length} locations, ${COMMISSIONS.length} commissions, ${POSTS.length} social posts`,
+    `Demo data in ${database}: ${TEAM.length} accounts, ${CLIENTS.length} clients, ${REQUESTS.length} requests, ${LOCATIONS.length} locations, ${COMMISSIONS.length} commissions, ${POSTS.length} social posts`,
   );
   await connection.end();
 }

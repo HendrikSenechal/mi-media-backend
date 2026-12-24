@@ -37,11 +37,13 @@ const LABELS = {
     other: 'Andere',
   },
   commissionStatus: {
-    new: 'Nieuw',
+    new: 'Aanvraag',
     offer: 'Offerte verstuurd',
     declined: 'Offerte afgewezen',
     confirmed: 'Bevestigd',
-    delivered: 'Afgeleverd',
+    delivered: 'Geleverd',
+    invoiced: 'Gefactureerd',
+    paid: 'Betaald',
     done: 'Afgerond',
     cancelled: 'Geannuleerd',
   },
@@ -51,7 +53,7 @@ const LABELS = {
     selected: 'Geselecteerd',
     edited: 'Bewerkt',
     graded: 'Color grade',
-    delivered: 'Afgeleverd',
+    delivered: 'Geleverd',
     cancelled: 'Geannuleerd',
   },
 } as const;
@@ -146,13 +148,22 @@ function descriptionOf(
     options.everyone && client.email && `E-mail: ${client.email}`,
     options.everyone && client.address && `Adres: ${client.address}`,
     location && '',
-    location && `Locatie: ${location.name}`,
+    location && ownName(location) && `Locatie: ${location.name}`,
     location?.address && `Adres: ${location.address}`,
     location?.notes && `Info locatie: ${location.notes}`,
     link && '',
     link && `Openen in de webapp: ${link}`,
   ];
   return lines.filter((line) => typeof line === 'string').join('\n');
+}
+
+/** A location's name, or null when it's only its street ("Veldstraat 12"). */
+function ownName(location: { name: string; address: string | null }) {
+  const plain = (value: string) =>
+    `${value.trim()} `.replace(/,/g, ' ').toLowerCase();
+  return plain(location.address ?? '').startsWith(plain(location.name))
+    ? null
+    : location.name;
 }
 
 function event(item: FeedPeriod, options: FeedOptions, stamp: string) {
@@ -164,7 +175,7 @@ function event(item: FeedPeriod, options: FeedOptions, stamp: string) {
     assignment.status === 'cancelled' || commission.status === 'cancelled';
   const mine = assignment.employeeId === options.userId;
   const place = location
-    ? [location.name, location.address].filter(Boolean).join(', ')
+    ? [ownName(location), location.address].filter(Boolean).join(', ')
     : item.client.address;
   return [
     'BEGIN:VEVENT',

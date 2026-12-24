@@ -1,7 +1,7 @@
 import {
   addDays,
   daysBetween,
-  deliveryFits,
+  deliveryDay,
   hourlyFee,
   owedPerPerson,
   requestedPeriod,
@@ -40,24 +40,16 @@ describe('hourlyFee', () => {
   });
 });
 
-describe('deliveryFits', () => {
-  const periods = [
-    { startAt: '2027-06-14T10:00' },
-    { startAt: '2027-06-12T14:00' },
-  ];
-
-  it('accepts a deadline on or after the first day', () => {
-    expect(deliveryFits('2027-06-12', periods)).toBe(true);
-    expect(deliveryFits('2027-07-01', periods)).toBe(true);
+describe('deliveryDay', () => {
+  it('counts the term from the last day', () => {
+    expect(deliveryDay('2027-06-12T18:00', 3)).toBe('2027-06-15');
+    expect(deliveryDay('2027-12-20T18:00', 21)).toBe('2028-01-10');
+    expect(deliveryDay('2027-06-12T18:00', 0)).toBe('2027-06-12');
   });
 
-  it('refuses a deadline before the first day', () => {
-    expect(deliveryFits('2027-06-11', periods)).toBe(false);
-  });
-
-  it('is fine without a deadline or without days', () => {
-    expect(deliveryFits(null, periods)).toBe(true);
-    expect(deliveryFits('2020-01-01', [])).toBe(true);
+  it('takes the day before for a job ending at midnight', () => {
+    expect(deliveryDay('2027-06-13T00:00', 3)).toBe('2027-06-15');
+    expect(deliveryDay('2027-06-13T03:00', 3)).toBe('2027-06-16');
   });
 });
 
@@ -152,5 +144,7 @@ describe('requestedPeriod', () => {
   it('skips a day without a time', () => {
     expect(requestedPeriod({ start: '2027-06-12' })).toBeNull();
     expect(requestedPeriod({ start: 'volgende zaterdag' })).toBeNull();
+    expect(requestedPeriod({ start: '2027-02-31T14:00' })).toBeNull();
+    expect(requestedPeriod({ start: '2027-99-99T99:99' })).toBeNull();
   });
 });

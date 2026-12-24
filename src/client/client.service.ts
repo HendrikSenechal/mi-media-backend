@@ -5,7 +5,6 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  ServiceUnavailableException,
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { and, asc, count, eq, like, ne, or, type SQL } from 'drizzle-orm';
@@ -13,11 +12,10 @@ import {
   type DatabaseProvider,
   InjectDrizzle,
 } from '../drizzle/drizzle.provider';
-import { client, commission, media, request, user } from '../drizzle/schema';
+import { client, commission, media, user } from '../drizzle/schema';
 import { StorageService } from '../storage/storage.service';
 import { ALLOWED_TYPES } from '../media/media.constants';
 import {
-  AddressSuggestionDto,
   ClientResponseDto,
   CreateClientRequestDto,
   FormLinkDto,
@@ -31,32 +29,9 @@ import {
 } from './client.format';
 import { type PageSlice } from '../common/common.dto';
 
-// Address suggestions: Photon (OpenStreetMap), free and without a key, with
-// results near Gent first
-const PHOTON_URL = 'https://photon.komoot.io/api/';
-const PHOTON_REVERSE_URL = 'https://photon.komoot.io/reverse';
-const PHOTON_BIAS = { lat: '51.05', lon: '3.72' };
-const PHOTON_TIMEOUT_MS = 6000;
-const USER_AGENT = 'MircoPhoto-webapp/1.0 (+https://www.mircophoto.com)';
-
 export type ClientFilter = 'active' | 'inactive' | 'all';
 
 export const MAX_PHOTO_SIZE = 2 * 1024 * 1024; // 2 MB
-
-interface PhotonFeature {
-  geometry: { coordinates: [number, number] };
-  properties: {
-    name?: string;
-    street?: string;
-    housenumber?: string;
-    postcode?: string;
-    city?: string;
-    district?: string;
-    locality?: string;
-    countrycode?: string;
-    type?: string;
-  };
-}
 
 /** The webapp's clients: companies and private persons, with their address. */
 @Injectable()
@@ -138,14 +113,6 @@ export class ClientService {
       .insert(client)
       .values({ ...values, type: dto.type, name: dto.name.trim(), createdBy })
       .$returningId();
-
-    // Made from a request ("Klant aanmaken"): that request is now theirs
-    if (dto.requestId !== undefined) {
-      await this.db
-        .update(request)
-        .set({ clientId: id, linkedBy: 'manual' })
-        .where(eq(request.id, dto.requestId));
-    }
     return this.getById(id);
   }
 
@@ -266,54 +233,6 @@ export class ClientService {
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       this.logger.warn(`Could not delete ${key} from storage: ${reason}`);
-    }
-  }
-
-  /** Address suggestions while typing, each with its coordinates. */
-  async searchAddress(query: string): Promise<AddressSuggestionDto[]> {
-    const q = query.trim();
-    if (q.length < 3) return [];
-
-    const params = new URLSearchParams({ q, limit: '6', ...PHOTON_BIAS });
-    // Addresses and streets, not cities or points of interest
-    params.append('layer', 'house');
-    params.append('layer', 'street');
-
-    const features = await this.photon(`${PHOTON_URL}?${params}`);
-    const seen = new Set<string>();
-    return features
-      .map(toSuggestion)
-      .filter((s) => (seen.has(s.label) ? false : seen.add(s.label)));
-  }
-
-  /** The nearest address to a point, keeping the point itself; null when there's none. */
-  async reverseAddress(
-    latitude: number,
-    longitude: number,
-  ): Promise<AddressSuggestionDto | null> {
-    const params = new URLSearchParams({
-      lat: String(latitude),
-      lon: String(longitude),
-      limit: '1',
-    });
-    const [feature] = await this.photon(`${PHOTON_REVERSE_URL}?${params}`);
-    if (!feature) return null;
-    return { ...toSuggestion(feature), latitude, longitude };
-  }
-
-  private async photon(url: string): Promise<PhotonFeature[]> {
-    try {
-      const res = await fetch(url, {
-        headers: { 'User-Agent': USER_AGENT },
-        signal: AbortSignal.timeout(PHOTON_TIMEOUT_MS),
-      });
-      if (!res.ok) throw new Error(`Photon answered ${res.status}`);
-      return ((await res.json()) as { features: PhotonFeature[] }).features;
-    } catch (error) {
-      this.logger.warn(`Address search failed: ${String(error)}`);
-      throw new ServiceUnavailableException(
-        'The address search is not available right now',
-      );
     }
   }
 
@@ -459,25 +378,5 @@ function toResponse({
             lastname: creatorLastname ?? '',
           }
         : null,
-  };
-}
-
-function toSuggestion({
-  geometry,
-  properties: p,
-}: PhotonFeature): AddressSuggestionDto {
-  const street = p.street ?? (p.type === 'street' ? p.name : undefined) ?? null;
-  const city = p.city ?? p.locality ?? p.district ?? null;
-  const line1 = [street, p.housenumber].filter(Boolean).join(' ');
-  const line2 = [p.postcode, city].filter(Boolean).join(' ');
-  return {
-    label: [line1, line2].filter(Boolean).join(', ') || p.name || '',
-    street,
-    houseNumber: p.housenumber ?? null,
-    postalCode: p.postcode ?? null,
-    city,
-    country: (p.countrycode ?? 'BE').toUpperCase(),
-    longitude: geometry.coordinates[0],
-    latitude: geometry.coordinates[1],
   };
 }

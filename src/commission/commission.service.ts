@@ -18,7 +18,6 @@ import {
   isNull,
   like,
   lt,
-  lte,
   ne,
   max,
   min,
@@ -39,6 +38,7 @@ import {
   assignmentStep,
   client,
   commission,
+  deliveryTerm,
   location,
   request,
   user,
@@ -60,12 +60,13 @@ import {
   AssignmentInputDto,
   AssignmentResponseDto,
   CalendarItemDto,
-  CalendarRequestDto,
+  COMMISSION_STATUSES,
   CommissionResponseDto,
   CommissionSummaryDto,
   CreateCommissionDto,
   DashboardResponseDto,
   DeliveryDto,
+  DeliveryTermsDto,
   DoubleBookingDto,
   EmployeeOptionDto,
   MyAssignmentDto,
@@ -77,10 +78,11 @@ import {
 import {
   addDays,
   daysBetween,
-  deliveryFits,
+  deliveryDay,
   hourlyFee,
+  localNow,
   owedPerPerson,
-  requestedPeriod,
+  toDb,
 } from './commission.rules';
 import { settleCommissions } from './commission.settle';
 
@@ -113,7 +115,6 @@ const EMPLOYEE_ROLES = [
 ];
 
 // "2027-06-12T14:00" <-> "2027-06-12 14:00:00" (DATETIME, local time)
-const toDb = (value: string) => `${value.replace('T', ' ')}:00`;
 const fromDb = (value: string) => value.slice(0, 16).replace(' ', 'T');
 const date = (value: string | null | undefined) =>
   value ? `${value} 00:00:00` : null;
@@ -124,12 +125,6 @@ const addDay = (day: string) => {
   next.setUTCDate(next.getUTCDate() + 1);
   return next.toISOString().slice(0, 10);
 };
-
-// Now in Belgian time, as the periods are stored ("2027-06-12 14:00:00")
-const localNow = () =>
-  new Date()
-    .toLocaleString('sv-SE', { timeZone: 'Europe/Brussels' })
-    .slice(0, 19);
 
 // "Veldstraat 12, 9000 Gent" (plus the country when it isn't Belgium)
 const address = (place: {
@@ -188,8 +183,19 @@ export interface FeedPeriod {
   } | null;
 }
 
+// Days until delivery, as long as none are saved in the settings
+const DEFAULT_TERMS: DeliveryTermsDto = { photo: 3, clips: 7, video: 21 };
+
 // The commissions whose assignments count as revenue
-const COUNTED_STATUSES = ['confirmed', 'delivered', 'done'] as const;
+const COUNTED_STATUSES = [
+  'confirmed',
+  'delivered',
+  'invoiced',
+  'paid',
+  'done',
+] as const;
+// Of those, the ones with their invoice sent
+const INVOICED_STATUSES: CommissionStatus[] = ['invoiced', 'paid', 'done'];
 
 /**
  * The day a commission counts on in the figures: the end of its last period
@@ -201,6 +207,16 @@ const commissionDay = sql<
 
 type Tx = Parameters<Parameters<DatabaseProvider['transaction']>[0]>[0];
 
+export const COMMISSION_SORTS = ['date', 'status'] as const;
+export type CommissionSort = (typeof COMMISSION_SORTS)[number];
+
+// Sorted by status: as they follow each other, what fell through at the end
+const LOST_STATUSES: CommissionStatus[] = ['declined', 'cancelled'];
+const STATUS_ORDER = [
+  ...COMMISSION_STATUSES.filter((status) => !LOST_STATUSES.includes(status)),
+  ...LOST_STATUSES,
+];
+
 export interface CommissionFilter {
   search?: string;
   status?: CommissionStatus;
@@ -209,6 +225,9 @@ export interface CommissionFilter {
   employeeIds?: number[];
   // A day (2026-11-03): the commissions that take place nearest to it first
   near?: string;
+  // By day (what's next first, then what's past), or by status and then by day;
+  // without it, the newest made first
+  sort?: CommissionSort;
   // One page; without it, all of them
   slice?: PageSlice | null;
 }
@@ -247,15 +266,13 @@ export class CommissionService {
     if (term) {
       const pattern = `%${term.replace(/[\\%_]/g, '\\$&')}%`;
       conditions.push(
-        or(
-          like(commission.title, pattern),
-          like(client.name, pattern),
-          like(commission.invoiceNumber, pattern),
-        )!,
+        or(like(commission.title, pattern), like(client.name, pattern))!,
       );
     }
 
     const where = conditions.length ? and(...conditions) : undefined;
+    const firstStart = sql`MIN(${assignmentPeriod.startAt})`;
+    const past = sql`MAX(${assignmentPeriod.endAt}) < ${localNow()}`;
     const query = this.db
       .select({
         commission,
@@ -280,6 +297,24 @@ export class CommissionService {
               sql`ABS(DATEDIFF(MIN(${assignmentPeriod.startAt}), ${filter.near}))`,
             ]
           : []),
+        ...(filter.sort === 'status'
+          ? [
+              sql`FIELD(${commission.status}, ${sql.join(
+                STATUS_ORDER.map((status) => sql`${status}`),
+                sql`, `,
+              )})`,
+            ]
+          : []),
+        ...(filter.sort
+          ? [
+              // Without days last; what's still to come from the nearest on,
+              // what's past from the latest back
+              sql`${firstStart} IS NULL`,
+              past,
+              sql`CASE WHEN ${past} THEN NULL ELSE ${firstStart} END`,
+              desc(firstStart),
+            ]
+          : []),
         desc(commission.createdAt),
         desc(commission.id),
       )
@@ -302,7 +337,7 @@ export class CommissionService {
             commissionId: assignment.commissionId,
             type: assignment.type,
             n: count(),
-            total: sum(assignment.amount),
+            total: sum(jobRevenue),
             fees: sum(
               sql`case when (${assignment.status} <> 'cancelled' and ${commission.status} not in ('cancelled', 'declined')) or ${assignment.feePaidAt} is not null then coalesce(${assignment.fee}, 0) + coalesce(${assignment.travelFee}, 0) else 0 end`,
             ),
@@ -392,59 +427,6 @@ export class CommissionService {
       startAt: fromDb(String(row.startAt)),
       endAt: fromDb(String(row.endAt)),
     }));
-  }
-
-  /**
-   * The days asked for in new booking requests that overlap `from` to `to`
-   * (days, included), for the calendar. A converted request is a commission
-   * by now, and shows as one; a handled one was answered without one.
-   */
-  async calendarRequests(
-    from: string,
-    to: string,
-  ): Promise<CalendarRequestDto[]> {
-    const rows = await this.db
-      .select({
-        id: request.id,
-        firstName: request.firstName,
-        surname: request.surname,
-        companyName: request.companyName,
-        page: request.page,
-        eventDays: request.eventDays,
-      })
-      .from(request)
-      .where(
-        and(
-          eq(request.type, 'booking'),
-          eq(request.status, 'new'),
-          isNotNull(request.eventDays),
-        ),
-      );
-
-    const start = `${from}T00:00`;
-    const end = `${addDay(to)}T00:00`;
-    return rows
-      .flatMap((row) =>
-        (row.eventDays ?? []).flatMap((eventDay) => {
-          const period = requestedPeriod(eventDay);
-          if (!period || period.startAt >= end || period.endAt <= start) {
-            return [];
-          }
-          return [
-            {
-              requestId: row.id,
-              name: [row.firstName, row.surname].filter(Boolean).join(' '),
-              companyName: row.companyName,
-              page: row.page,
-              ...period,
-            },
-          ];
-        }),
-      )
-      .sort(
-        (a, b) =>
-          a.startAt.localeCompare(b.startAt) || a.requestId - b.requestId,
-      );
   }
 
   /**
@@ -550,8 +532,8 @@ export class CommissionService {
 
   /**
    * The dashboard: this year's figures (only with `withFigures`), and the
-   * coming commissions `userId` works on (an
-   * assignment of theirs with a day still to come).
+   * coming commissions `userId` works on (an assignment of theirs with a day
+   * still to come).
    */
   async dashboard(
     userId: number,
@@ -564,13 +546,13 @@ export class CommissionService {
     // Each assignment once, on the day its commission ends
     const thisYear: {
       amount: number | null;
-      invoicedAt: string | null;
+      status: CommissionStatus;
       day: string | null;
     }[] = withFigures
       ? await this.db
           .select({
-            amount: assignment.amount,
-            invoicedAt: commission.invoicedAt,
+            amount: sql<number>`${jobRevenue}`,
+            status: commission.status,
             day: commissionDay,
           })
           .from(assignment)
@@ -639,7 +621,9 @@ export class CommissionService {
         ? {
             year,
             revenue: total(thisYear),
-            invoiced: total(thisYear.filter((a) => a.invoicedAt)),
+            invoiced: total(
+              thisYear.filter((a) => INVOICED_STATUSES.includes(a.status)),
+            ),
             // January to December, by the month its commission ends in
             monthly: Array.from({ length: 12 }, (_, i) =>
               total(
@@ -679,7 +663,10 @@ export class CommissionService {
         assignmentCount: assignments.length,
         assignmentTypes: sortTypes(assignments.map((a) => a.type)),
         totalAmount: assignments.reduce(
-          (total, a) => total + (a.amount ?? 0),
+          (total, a) =>
+            total +
+            (a.amount ?? 0) +
+            (a.status !== 'cancelled' || a.feePaidAt ? (a.travelFee ?? 0) : 0),
           0,
         ),
         totalFees: assignments
@@ -714,7 +701,7 @@ export class CommissionService {
     };
   }
 
-  /** A new commission with its assignments; from a request, that request converts. */
+  /** A new commission with its assignments. */
   async create(
     dto: CreateCommissionDto,
     actor: Actor,
@@ -730,8 +717,6 @@ export class CommissionService {
       await this.assertAssignment(input);
       assertTerms(input);
     }
-    if (dto.requestId !== undefined)
-      await this.assertConvertible(dto.requestId);
 
     const added: number[] = [];
     const id = await this.db.transaction(async (tx) => {
@@ -741,7 +726,6 @@ export class CommissionService {
           ...commissionValues(dto),
           clientId: dto.clientId,
           title: dto.title.trim(),
-          requestId: dto.requestId ?? null,
           createdBy,
         })
         .$returningId();
@@ -750,23 +734,6 @@ export class CommissionService {
         added.push(await insertAssignment(tx, id, input, createdBy));
       }
 
-      if (dto.requestId !== undefined) {
-        const [req] = await tx
-          .select({ clientId: request.clientId })
-          .from(request)
-          .where(eq(request.id, dto.requestId));
-        await tx
-          .update(request)
-          .set({
-            status: 'converted',
-            // A request without a client now belongs to this one
-            ...(req?.clientId === null && {
-              clientId: dto.clientId,
-              linkedBy: 'manual' as const,
-            }),
-          })
-          .where(eq(request.id, dto.requestId));
-      }
       await settleCommissions(tx, id);
       return id;
     });
@@ -793,17 +760,14 @@ export class CommissionService {
     return this.getById(id);
   }
 
-  /** Deletes a commission and its assignments; its request goes back to handled. */
+  /** Deletes a commission, its assignments and the request it came from. */
   async remove(id: number): Promise<void> {
     const found = await this.getById(id);
     await this.db.transaction(async (tx) => {
-      if (found.requestId !== null) {
-        await tx
-          .update(request)
-          .set({ status: 'handled' })
-          .where(eq(request.id, found.requestId));
-      }
       await tx.delete(commission).where(eq(commission.id, id));
+      if (found.requestId !== null) {
+        await tx.delete(request).where(eq(request.id, found.requestId));
+      }
     });
   }
 
@@ -866,9 +830,6 @@ export class CommissionService {
       fee: dto.fee !== undefined ? dto.fee : found.fee,
       travelFee: dto.travelFee !== undefined ? dto.travelFee : found.travelFee,
       feePaidAt: dto.feePaidAt !== undefined ? dto.feePaidAt : found.feePaidAt,
-      deliveryDue:
-        dto.deliveryDue !== undefined ? dto.deliveryDue : found.deliveryDue,
-      periods: dto.periods ?? found.periods,
     });
     await this.db.transaction(async (tx) => {
       const changes = assignmentValues(dto);
@@ -1133,7 +1094,6 @@ export class CommissionService {
         fee: a.fee === null ? null : Number(a.fee),
         travelFee: a.travelFee === null ? null : Number(a.travelFee),
         feePaidAt: a.feePaidAt ? a.feePaidAt.slice(0, 10) : null,
-        deliveryDue: a.deliveryDue,
       };
     });
   }
@@ -1265,7 +1225,6 @@ export class CommissionService {
       travelPerDay: Boolean(a.travelPerDay),
       travelFee: a.travelFee === null ? null : Number(a.travelFee),
       feePaidAt: a.feePaidAt ? a.feePaidAt.slice(0, 10) : null,
-      deliveryDue: a.deliveryDue,
       response: a.response,
       respondedAt: a.respondedAt ? fromDb(a.respondedAt) : null,
       declined:
@@ -1410,13 +1369,16 @@ export class CommissionService {
 
   /**
    * The deliveries still to make for confirmed commissions that are late or
-   * due within `within` days, most urgent first.
+   * due within `within` days, most urgent first. A job is due its kind's
+   * delivery term after its last day.
    */
   async deliveries(within: number): Promise<DeliveryDto[]> {
     const today = localNow().slice(0, 10);
+    const terms = await this.deliveryTerms();
     const rows = await this.db
       .select({
         assignment,
+        lastEnd: max(assignmentPeriod.endAt),
         commissionTitle: commission.title,
         clientId: client.id,
         clientName: client.name,
@@ -1424,20 +1386,38 @@ export class CommissionService {
         employeeLastname: user.lastname,
       })
       .from(assignment)
+      // Without days there's nothing to count from
+      .innerJoin(
+        assignmentPeriod,
+        eq(assignmentPeriod.assignmentId, assignment.id),
+      )
       .innerJoin(commission, eq(commission.id, assignment.commissionId))
       .innerJoin(client, eq(client.id, commission.clientId))
       .leftJoin(user, eq(user.id, assignment.employeeId))
       .where(
         and(
-          isNotNull(assignment.deliveryDue),
-          lte(assignment.deliveryDue, addDays(today, within)),
           notInArray(assignment.status, ['delivered', 'cancelled']),
           eq(commission.status, 'confirmed'),
         ),
       )
-      .orderBy(asc(assignment.deliveryDue), asc(assignment.id));
+      .groupBy(assignment.id, commission.id, client.id, user.id);
 
-    return rows.map(({ assignment: a, ...row }) => ({
+    const limit = addDays(today, within);
+    const due = rows
+      .map((row) => ({
+        ...row,
+        due: deliveryDay(
+          fromDb(String(row.lastEnd)),
+          terms[row.assignment.type],
+        ),
+      }))
+      .filter((row) => row.due <= limit)
+      .sort(
+        (a, b) =>
+          a.due.localeCompare(b.due) || a.assignment.id - b.assignment.id,
+      );
+
+    return due.map(({ assignment: a, ...row }) => ({
       assignmentId: a.id,
       assignmentTitle: a.title,
       type: a.type,
@@ -1453,9 +1433,39 @@ export class CommissionService {
               lastname: row.employeeLastname ?? '',
             }
           : null,
-      deliveryDue: a.deliveryDue!,
-      daysLeft: daysBetween(today, a.deliveryDue!),
+      due: row.due,
+      daysLeft: daysBetween(today, row.due),
     }));
+  }
+
+  /** Days until delivery per kind of work; the defaults until saved. */
+  async deliveryTerms(): Promise<DeliveryTermsDto> {
+    const [row] = await this.db
+      .select({
+        photo: deliveryTerm.photo,
+        clips: deliveryTerm.clips,
+        video: deliveryTerm.video,
+      })
+      .from(deliveryTerm)
+      .limit(1);
+    return row ?? DEFAULT_TERMS;
+  }
+
+  async saveDeliveryTerms(dto: DeliveryTermsDto): Promise<DeliveryTermsDto> {
+    const values = { photo: dto.photo, clips: dto.clips, video: dto.video };
+    const [row] = await this.db
+      .select({ id: deliveryTerm.id })
+      .from(deliveryTerm)
+      .limit(1);
+    if (row) {
+      await this.db
+        .update(deliveryTerm)
+        .set(values)
+        .where(eq(deliveryTerm.id, row.id));
+    } else {
+      await this.db.insert(deliveryTerm).values(values);
+    }
+    return values;
   }
 
   /**
@@ -1556,20 +1566,6 @@ export class CommissionService {
     if (found.length !== ids.length) {
       throw new BadRequestException('Unknown location');
     }
-  }
-
-  private async assertConvertible(requestId: number) {
-    const [found] = await this.db
-      .select({ id: request.id })
-      .from(request)
-      .where(eq(request.id, requestId));
-    if (!found) throw new BadRequestException('No request with this id exists');
-    const [taken] = await this.db
-      .select({ id: commission.id })
-      .from(commission)
-      .where(eq(commission.requestId, requestId));
-    if (taken)
-      throw new ConflictException('This request was already converted');
   }
 
   // Periods end after they start; the step is one of its kind of work; the
@@ -1715,12 +1711,10 @@ function commissionValues(
   if (dto.description !== undefined)
     changes.description = text(dto.description);
   if (dto.category !== undefined) changes.category = dto.category;
-  if (dto.status !== undefined) changes.status = dto.status;
+  // Done follows by itself from paid (settleCommissions)
+  if (dto.status !== undefined)
+    changes.status = dto.status === 'done' ? 'paid' : dto.status;
   if (dto.locationId !== undefined) changes.locationId = dto.locationId;
-  if (dto.invoiceNumber !== undefined)
-    changes.invoiceNumber = text(dto.invoiceNumber);
-  if (dto.invoicedAt !== undefined) changes.invoicedAt = date(dto.invoicedAt);
-  if (dto.paidAt !== undefined) changes.paidAt = date(dto.paidAt);
   return changes;
 }
 
@@ -1740,8 +1734,6 @@ function assignmentValues(
   if (dto.travelPerDay !== undefined)
     changes.travelPerDay = dto.travelPerDay ? 1 : 0;
   if (dto.feePaidAt !== undefined) changes.feePaidAt = date(dto.feePaidAt);
-  if (dto.deliveryDue !== undefined)
-    changes.deliveryDue = dto.deliveryDue || null;
   return changes;
 }
 
@@ -1776,27 +1768,23 @@ const setsFee = (dto: UpdateAssignmentDto) =>
   dto.travelPerDay === false ||
   (dto.feePaidAt !== undefined && dto.feePaidAt !== null);
 
-/**
- * An assignment's terms hang together: a fee is paid only when there is one,
- * and it can't be delivered before its first day.
- */
+/** A fee is paid only when there is one. */
 function assertTerms(values: {
   fee?: number | null;
   travelFee?: number | null;
   feePaidAt?: string | null;
-  deliveryDue?: string | null;
-  periods?: { startAt: string }[];
 }) {
   const none = (value?: number | null) => value === undefined || value === null;
   if (values.feePaidAt && none(values.fee) && none(values.travelFee)) {
     throw new BadRequestException('A fee can only be paid when there is one');
   }
-  if (!deliveryFits(values.deliveryDue, values.periods ?? [])) {
-    throw new BadRequestException(
-      'The delivery deadline lies before the first day of the assignment',
-    );
-  }
 }
+
+/**
+ * What a job brings in: its price and the mileage allowance, which
+ * the client always pays back (of a cancelled job only when it was paid, as with the fees).
+ */
+const jobRevenue = sql`coalesce(${assignment.amount}, 0) + case when ${assignment.status} <> 'cancelled' or ${assignment.feePaidAt} is not null then coalesce(${assignment.travelFee}, 0) else 0 end`;
 
 const TYPE_ORDER: AssignmentType[] = ['photo', 'video', 'clips'];
 
@@ -1827,9 +1815,6 @@ function toSummary(
     status: c.status,
     client: { id: c.clientId, name: clientName },
     requestId: c.requestId,
-    invoiceNumber: c.invoiceNumber,
-    invoicedAt: c.invoicedAt ? c.invoicedAt.slice(0, 10) : null,
-    paidAt: c.paidAt ? c.paidAt.slice(0, 10) : null,
     createdAt: c.createdAt,
     ...extra,
   };

@@ -32,6 +32,8 @@ export const COMMISSION_STATUSES: CommissionStatus[] = [
   'declined',
   'confirmed',
   'delivered',
+  'invoiced',
+  'paid',
   'done',
   'cancelled',
 ];
@@ -178,16 +180,6 @@ export class AssignmentInputDto {
   @Matches(DATE, { message: 'feePaidAt must look like 2027-07-05' })
   feePaidAt?: string | null;
 
-  @ApiProperty({
-    required: false,
-    nullable: true,
-    example: '2027-07-10',
-    description: 'The last day to deliver to the client',
-  })
-  @IsOptional()
-  @Matches(DATE, { message: 'deliveryDue must look like 2027-07-10' })
-  deliveryDue?: string | null;
-
   @ApiProperty({ type: [PeriodInputDto] })
   @IsArray()
   @ArrayMinSize(1)
@@ -229,42 +221,12 @@ export class CommissionFieldsDto {
   @IsOptional()
   @IsInt()
   locationId?: number | null;
-
-  @ApiProperty({
-    required: false,
-    nullable: true,
-    example: 'F2027-0042',
-    description: "The invoice's number in the accountant's software",
-  })
-  @IsOptional()
-  @IsString()
-  @MaxLength(50)
-  invoiceNumber?: string | null;
-
-  @ApiProperty({ required: false, nullable: true, example: '2027-07-01' })
-  @IsOptional()
-  @Matches(DATE)
-  invoicedAt?: string | null;
-
-  @ApiProperty({ required: false, nullable: true, example: '2027-07-20' })
-  @IsOptional()
-  @Matches(DATE)
-  paidAt?: string | null;
 }
 
 export class CreateCommissionDto extends CommissionFieldsDto {
   @ApiProperty({ example: 3 })
   @IsInt()
   clientId: number;
-
-  @ApiProperty({
-    required: false,
-    example: 12,
-    description: 'Made from this website request: it becomes converted',
-  })
-  @IsOptional()
-  @IsInt()
-  requestId?: number;
 
   @ApiProperty({
     type: [AssignmentInputDto],
@@ -423,9 +385,6 @@ export class AssignmentResponseDto {
   @ApiProperty({ nullable: true, type: String, example: '2027-07-05' })
   feePaidAt: string | null;
 
-  @ApiProperty({ nullable: true, type: String, example: '2027-07-10' })
-  deliveryDue: string | null;
-
   @ApiProperty({
     enum: ['pending', 'accepted'],
     nullable: true,
@@ -490,7 +449,8 @@ export class CommissionSummaryDto {
 
   @ApiProperty({
     example: 3200,
-    description: 'The prices of its assignments added up',
+    description:
+      'The prices of its assignments added up, with the mileage allowances (always charged on to the client)',
   })
   totalAmount: number;
 
@@ -500,15 +460,6 @@ export class CommissionSummaryDto {
       'The fees and mileage allowances of its assignments added up (of a cancelled job, or a cancelled or declined commission, only what was paid)',
   })
   totalFees: number;
-
-  @ApiProperty({ nullable: true, type: String, example: 'F2027-0042' })
-  invoiceNumber: string | null;
-
-  @ApiProperty({ nullable: true, type: String })
-  invoicedAt: string | null;
-
-  @ApiProperty({ nullable: true, type: String })
-  paidAt: string | null;
 
   @ApiProperty()
   assignmentCount: number;
@@ -753,48 +704,12 @@ export class CalendarItemDto {
   endAt: string;
 }
 
-export class CalendarRequestDto {
-  @ApiProperty({ example: 12, description: 'The request' })
-  requestId: number;
-
-  @ApiProperty({ example: 'Lotte Maes', description: 'Who sent it' })
-  name: string;
-
-  @ApiProperty({ nullable: true, type: String, example: 'Brouwerij De Kaai' })
-  companyName: string | null;
-
-  @ApiProperty({
-    nullable: true,
-    type: String,
-    example: '/nl/foto/wedding',
-    description: 'The website page it was sent from',
-  })
-  page: string | null;
-
-  @ApiProperty({ example: '2027-06-12T14:00', description: 'Local time' })
-  startAt: string;
-
-  @ApiProperty({
-    example: '2027-06-12T23:30',
-    description:
-      'Local time; four hours after the start when it gave no end, the next day when the end is before the start',
-  })
-  endAt: string;
-}
-
 export class CalendarResponseDto {
   @ApiProperty({
     type: [CalendarItemDto],
     description: 'Every period that overlaps the days asked for, by start',
   })
   items: CalendarItemDto[];
-
-  @ApiProperty({
-    type: [CalendarRequestDto],
-    description:
-      'The days asked for in new booking requests (not yet a commission) that overlap those days, by start',
-  })
-  requests: CalendarRequestDto[];
 }
 
 export class MyCommissionDto {
@@ -827,7 +742,7 @@ export class MyClientDto {
 
 /**
  * A job as the employee on it sees it: not what the client pays, but their
- * own fee and the delivery agreed on.
+ * own fee.
  */
 export class MyAssignmentDto {
   @ApiProperty()
@@ -891,9 +806,6 @@ export class MyAssignmentDto {
     description: 'When your fee was paid',
   })
   feePaidAt: string | null;
-
-  @ApiProperty({ nullable: true, type: String, example: '2027-07-10' })
-  deliveryDue: string | null;
 }
 
 export class MyAssignmentListDto {
@@ -1015,6 +927,27 @@ export class DoubleBookingListDto {
 
 // ---- Deliveries ----
 
+/** Days from a job's last day until it's to be delivered, per kind of work. */
+export class DeliveryTermsDto {
+  @ApiProperty({ example: 3 })
+  @IsInt()
+  @Min(0)
+  @Max(365)
+  photo: number;
+
+  @ApiProperty({ example: 7 })
+  @IsInt()
+  @Min(0)
+  @Max(365)
+  clips: number;
+
+  @ApiProperty({ example: 21 })
+  @IsInt()
+  @Min(0)
+  @Max(365)
+  video: number;
+}
+
 export class DeliveryDto {
   @ApiProperty({ example: 87, description: 'The assignment' })
   assignmentId: number;
@@ -1040,8 +973,11 @@ export class DeliveryDto {
   @ApiProperty({ nullable: true, type: EmployeeDto })
   employee: EmployeeDto | null;
 
-  @ApiProperty({ example: '2027-07-10' })
-  deliveryDue: string;
+  @ApiProperty({
+    example: '2027-07-10',
+    description: 'Its last day plus the delivery term of its kind of work',
+  })
+  due: string;
 
   @ApiProperty({
     example: -2,
